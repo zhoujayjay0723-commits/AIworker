@@ -1,0 +1,3383 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>AI 求职智能匹配助手</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://unpkg.com/react@18/umd/react.production.min.js" crossorigin></script>
+  <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js" crossorigin></script>
+  <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+  <!-- PDF.js 用于解析 PDF 文本 -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+  <script>pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';</script>
+  <!-- mammoth.js 用于解析 DOCX 文本 -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js"></script>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap');
+    * { font-family: 'Inter', 'PingFang SC', 'Microsoft YaHei', sans-serif; }
+    body { margin: 0; background: #f0f2f5; }
+    ::-webkit-scrollbar { width: 6px; }
+    ::-webkit-scrollbar-track { background: #f1f5f9; }
+    ::-webkit-scrollbar-thumb { background: #c0c0c0; border-radius: 3px; }
+    .animate-fadeIn { animation: fadeIn 0.5s ease-in-out; }
+    @keyframes fadeIn { from { opacity: 0; transform: translateY(20px); } to { opacity: 1; transform: translateY(0); } }
+    .animate-pulse-slow { animation: pulseSlow 2s infinite; }
+    @keyframes pulseSlow { 0%, 100% { opacity: 1; } 50% { opacity: 0.6; } }
+    .card-hover { transition: all 0.3s ease; }
+    .card-hover:hover { transform: translateY(-4px); box-shadow: 0 20px 40px rgba(0,0,0,0.12); }
+    .gradient-text { background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); -webkit-background-clip: text; -webkit-text-fill-color: transparent; background-clip: text; }
+    .gradient-bg { background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); }
+    .gradient-bg-light { background: linear-gradient(135deg, #667eea15 0%, #764ba215 100%); }
+    .glass { background: rgba(255,255,255,0.85); backdrop-filter: blur(10px); border: 1px solid rgba(255,255,255,0.3); }
+    input[type="file"] { display: none; }
+    .tag { display: inline-flex; align-items: center; padding: 4px 12px; border-radius: 20px; font-size: 0.8rem; font-weight: 500; cursor: pointer; transition: all 0.2s; }
+    .tag-selected { background: #667eea; color: white; }
+    .tag-unselected { background: #f1f5f9; color: #475569; }
+    .tag-unselected:hover { background: #e2e8f0; }
+  </style>
+</head>
+<body>
+  <div id="root"></div>
+
+  <script type="text/babel">
+    const { useState, useRef, useEffect } = React;
+
+    // ==================== 模拟数据 ====================
+
+    // 参考教育部《普通高等学校本科专业目录》分类，覆盖12大学科门类
+    const MAJORS = [
+      // 工学 (26个)
+      "计算机科学与技术", "软件工程", "人工智能", "数据科学与大数据技术", "电子信息工程",
+      "通信工程", "自动化", "电气工程及其自动化", "机械工程", "车辆工程",
+      "土木工程", "建筑学", "城乡规划", "环境工程", "化学工程与工艺",
+      "材料科学与工程", "生物医学工程", "航空航天工程", "船舶与海洋工程", "测绘工程",
+      "网络空间安全", "物联网工程", "集成电路设计与集成系统", "机器人工程", "智能制造工程", "能源与动力工程",
+      // 理学 (16个)
+      "数学与应用数学", "信息与计算科学", "物理学", "应用物理学", "化学",
+      "应用化学", "生物科学", "生物技术", "统计学", "应用统计学",
+      "心理学", "应用心理学", "地理信息科学", "大气科学", "海洋科学", "地质学",
+      // 经济学 (8个)
+      "经济学", "金融学", "金融工程", "保险学", "国际经济与贸易",
+      "财政学", "税收学", "投资学",
+      // 管理学 (14个)
+      "工商管理", "市场营销", "会计学", "财务管理", "人力资源管理",
+      "电子商务", "物流管理", "供应链管理", "信息管理与信息系统", "工程管理",
+      "公共事业管理", "行政管理", "劳动与社会保障", "旅游管理",
+      // 文学 (10个)
+      "汉语言文学", "英语", "日语", "法语", "德语",
+      "新闻学", "传播学", "广告学", "网络与新媒体", "编辑出版学",
+      // 艺术学 (10个)
+      "数字媒体艺术", "视觉传达设计", "环境设计", "产品设计", "动画",
+      "广播电视编导", "戏剧影视文学", "音乐学", "美术学", "服装与服饰设计",
+      // 法学 (6个)
+      "法学", "知识产权", "政治学与行政学", "社会学", "社会工作", "国际政治",
+      // 教育学 (5个)
+      "教育学", "教育技术学", "学前教育", "小学教育", "体育教育",
+      // 医学 (8个)
+      "临床医学", "药学", "护理学", "预防医学", "中医学",
+      "医学检验技术", "口腔医学", "基础医学",
+      // 农学 (5个)
+      "农学", "园艺", "植物保护", "动物科学", "食品科学与工程",
+      // 历史学 (2个)
+      "历史学", "考古学",
+      // 哲学 (2个)
+      "哲学", "逻辑学"
+    ];
+
+    // 多维度能力特长，覆盖技术、设计、运营、金融、管理等方向
+    const SKILLS = [
+      // ===== 编程语言 =====
+      "Python", "Java", "JavaScript/TypeScript", "C/C++", "Go", "Rust", "R语言", "SQL", "MATLAB", "Scala", "Kotlin", "Swift", "PHP", "Ruby", "Shell脚本",
+      // ===== 前端开发 =====
+      "React", "Vue.js", "Angular", "Next.js", "HTML/CSS", "Tailwind CSS", "微信小程序开发", "Flutter", "React Native", "Webpack/Vite",
+      // ===== 后端开发 =====
+      "Node.js", "Spring Boot", "Django", "FastAPI", "Redis", "Nginx", "微服务架构", "Docker", "Kubernetes", "Linux运维",
+      // ===== 数据库 =====
+      "MySQL", "PostgreSQL", "MongoDB", "Elasticsearch", "Hadoop/Spark", "Flink",
+      // ===== AI/数据科学 =====
+      "机器学习", "深度学习", "NLP", "计算机视觉", "大语言模型(LLM)", "TensorFlow", "PyTorch", "Scikit-learn", "数据挖掘", "数据可视化", "AIGC应用",
+      // ===== 数据分析 =====
+      "Excel高级应用", "Tableau", "Power BI", "SPSS", "SAS", "Google Analytics", "AB测试", "用户画像分析", "指标体系搭建",
+      // ===== 金融/财务 =====
+      "财务分析", "投资分析", "风险管理", "财务建模", "审计", "税务筹划", "CPA", "CFA", "量化交易", "Bloomberg终端",
+      // ===== 产品/设计 =====
+      "产品设计", "用户研究", "竞品分析", "Axure", "Figma", "Sketch", "Adobe XD", "Photoshop", "Illustrator", "After Effects", "Blender/3D建模", "UI设计", "交互设计",
+      // ===== 运营/市场 =====
+      "新媒体运营", "内容策划", "文案写作", "短视频制作", "直播运营", "社群运营", "SEO/SEM", "信息流投放", "品牌营销", "活动策划", "私域运营",
+      // ===== 软技能 =====
+      "项目管理(PMP)", "敏捷开发(Scrum)", "沟通协调", "团队管理", "领导力", "英语流利", "日语", "韩语", "公众演讲", "商务谈判", "跨部门协作",
+      // ===== 行业专业能力 =====
+      "供应链管理", "物流规划", "采购管理", "质量管理", "人力资源六大模块", "招聘面试", "薪酬绩效", "法务合规", "专利撰写", "临床试验", "医药代表"
+    ];
+
+    // 职业兴趣方向，涵盖互联网、金融、制造、医药、教育等热门赛道
+    const INTERESTS = [
+      // 互联网/科技
+      "互联网产品", "人工智能/AIGC", "数据分析", "后端开发", "前端开发", "移动端开发", "游戏开发", "云计算", "网络安全", "物联网(IoT)", "自动驾驶", "量子计算",
+      // 金融
+      "金融科技", "量化投资", "投资银行", "证券研究", "风险投资(VC)", "私募股权(PE)", "商业银行", "保险精算", "财富管理", "金融风控",
+      // 咨询/战略
+      "管理咨询", "战略规划", "商业分析", "行业研究", "并购重组",
+      // 市场/运营
+      "数字营销", "品牌管理", "内容运营", "电商运营", "海外运营", "用户增长", "直播电商", "社交媒体运营",
+      // 制造/硬件
+      "芯片设计", "新能源", "智能制造", "汽车制造", "航空航天", "机器人",
+      // 医药/健康
+      "医药研发", "医疗器械", "生物制药", "健康管理", "基因技术",
+      // 设计/创意
+      "UI/UX设计", "视觉设计", "交互设计", "工业设计", "动画设计", "建筑设计", "室内设计",
+      // 教育/科研
+      "教育培训", "在线教育", "学术研究", "职业教育", "教育科技",
+      // 政府/公共服务
+      "公务员", "事业单位", "公共管理", "法律服务", "国际组织",
+      // 其他热门
+      "快消行业", "房地产", "文化传媒", "体育产业", "现代农业", "碳中和/ESG", "跨境电商", "Web3/区块链"
+    ];
+
+    const CITIES = ["北京", "上海", "深圳", "杭州", "广州", "成都", "武汉", "南京", "西安", "苏州"];
+
+    // 企业库：覆盖互联网、金融、制造、医药、快消、咨询等多行业 50+ 知名企业
+    const COMPANIES = [
+      // 互联网/科技 (16家)
+      { name: "腾讯科技", industry: "互联网/科技", site: "https://join.qq.com" },
+      { name: "阿里巴巴", industry: "互联网/电商", site: "https://talent.alibaba.com" },
+      { name: "字节跳动", industry: "互联网/内容", site: "https://jobs.bytedance.com" },
+      { name: "百度", industry: "互联网/AI", site: "https://talent.baidu.com" },
+      { name: "美团", industry: "互联网/本地生活", site: "https://zhaopin.meituan.com" },
+      { name: "京东集团", industry: "互联网/电商", site: "https://zhaopin.jd.com" },
+      { name: "网易", industry: "互联网/游戏", site: "https://hr.163.com" },
+      { name: "拼多多", industry: "互联网/电商", site: "https://careers.pinduoduo.com" },
+      { name: "小红书", industry: "互联网/社交", site: "https://job.xiaohongshu.com" },
+      { name: "快手科技", industry: "互联网/短视频", site: "https://zhaopin.kuaishou.cn" },
+      { name: "哔哩哔哩", industry: "互联网/视频", site: "https://jobs.bilibili.com" },
+      { name: "滴滴出行", industry: "互联网/出行", site: "https://talent.didiglobal.com" },
+      { name: "携程集团", industry: "互联网/旅游", site: "https://job.ctrip.com" },
+      { name: "蚂蚁集团", industry: "金融科技", site: "https://talent.antgroup.com" },
+      { name: "SHEIN", industry: "跨境电商", site: "https://www.sheingroup.com/careers" },
+      { name: "抖音集团", industry: "互联网/内容", site: "https://jobs.bytedance.com" },
+      // 通信/硬件/IoT (8家)
+      { name: "华为技术", industry: "通信/IT", site: "https://career.huawei.com" },
+      { name: "小米科技", industry: "智能硬件/IoT", site: "https://hr.xiaomi.com" },
+      { name: "OPPO", industry: "智能硬件", site: "https://career.oppo.com" },
+      { name: "Vivo", industry: "智能硬件", site: "https://hr.vivo.com" },
+      { name: "中兴通讯", industry: "通信设备", site: "https://job.zte.com.cn" },
+      { name: "大疆创新", industry: "无人机/机器人", site: "https://we.dji.com" },
+      { name: "海康威视", industry: "安防/AI视觉", site: "https://www.hikvision.com/careers" },
+      { name: "宁德时代", industry: "新能源/电池", site: "https://www.catl.com/careers" },
+      // 金融/银行/证券 (10家)
+      { name: "招商银行", industry: "金融/银行", site: "https://career.cmbchina.com" },
+      { name: "中信证券", industry: "金融/证券", site: "https://careers.citics.com" },
+      { name: "中金公司", industry: "金融/投行", site: "https://www.cicc.com/careers" },
+      { name: "华泰证券", industry: "金融/证券", site: "https://www.htsc.com.cn/careers" },
+      { name: "中国工商银行", industry: "金融/银行", site: "https://job.icbc.com.cn" },
+      { name: "中国平安", industry: "综合金融", site: "https://talent.pingan.com" },
+      { name: "易方达基金", industry: "基金/资管", site: "https://www.efunds.com.cn" },
+      { name: "红杉中国", industry: "风险投资", site: "https://www.sequoiacap.com/china/careers" },
+      { name: "高瓴资本", industry: "私募股权", site: "https://www.hillhousecap.com" },
+      { name: "东方财富", industry: "金融科技", site: "https://www.eastmoney.com" },
+      // 咨询/会计/法律 (6家)
+      { name: "麦肯锡", industry: "管理咨询", site: "https://www.mckinsey.com/careers" },
+      { name: "普华永道", industry: "会计/咨询", site: "https://www.pwccn.com/zh/careers" },
+      { name: "德勤", industry: "会计/咨询", site: "https://www.deloitte.com/cn/careers" },
+      { name: "安永", industry: "会计/咨询", site: "https://www.ey.com/zh_cn/careers" },
+      { name: "毕马威", industry: "会计/咨询", site: "https://home.kpmg/cn/zh/home/careers.html" },
+      { name: "波士顿咨询", industry: "战略咨询", site: "https://careers.bcg.com" },
+      // 快消/零售 (6家)
+      { name: "宝洁中国", industry: "快消", site: "https://careers.pg.com.cn" },
+      { name: "联合利华", industry: "快消", site: "https://careers.unilever.com.cn" },
+      { name: "欧莱雅", industry: "美妆/快消", site: "https://careers.loreal.com" },
+      { name: "玛氏中国", industry: "食品/快消", site: "https://www.mars.com/careers" },
+      { name: "可口可乐", industry: "饮料/快消", site: "https://www.coca-colacompany.com/careers" },
+      { name: "耐克中国", industry: "运动/零售", site: "https://jobs.nike.com" },
+      // 医药/生物 (5家)
+      { name: "辉瑞中国", industry: "医药", site: "https://www.pfizer.com.cn" },
+      { name: "恒瑞医药", industry: "医药研发", site: "https://www.hengrui.com" },
+      { name: "迈瑞医疗", industry: "医疗器械", site: "https://www.mindray.com/cn/careers" },
+      { name: "药明康德", industry: "医药外包", site: "https://www.wuxiapptec.com/careers" },
+      { name: "百济神州", industry: "生物制药", site: "https://www.beigene.com.cn/careers" },
+      // 制造/汽车 (5家)
+      { name: "比亚迪", industry: "新能源汽车", site: "https://job.byd.com" },
+      { name: "蔚来汽车", industry: "智能汽车", site: "https://campus.nio.com" },
+      { name: "特斯拉中国", industry: "电动汽车", site: "https://www.tesla.cn/careers" },
+      { name: "三一重工", industry: "工程机械", site: "https://www.sany.com.cn" },
+      { name: "格力电器", industry: "家电制造", site: "https://www.gree.com.cn" },
+    ];
+
+    // 生成模拟岗位数据（60+ 真实在招岗位，按行业分布）
+    const generateMockJobs = () => [
+      // === 互联网/科技 (20个岗位) ===
+      { id: 1, title: "数据分析师（校招）", company: "腾讯科技", industry: "互联网/科技", city: "深圳", type: "校招", requirements: ["统计学/数学/计算机相关专业", "精通 SQL 和 Python", "熟悉数据可视化工具", "有机器学习项目经验优先", "良好的数据敏感度"], link: "https://join.qq.com", tags: ["数据分析", "Python", "SQL"] },
+      { id: 2, title: "AI 算法实习生", company: "字节跳动", industry: "互联网/内容", city: "北京", type: "实习", requirements: ["计算机/AI相关专业", "熟悉至少一种深度学习框架", "有 NLP/CV 项目经验", "扎实的数学基础", "实习期不少于3个月"], link: "https://jobs.bytedance.com", tags: ["机器学习", "深度学习", "Python"] },
+      { id: 3, title: "后端开发工程师", company: "阿里巴巴", industry: "互联网/电商", city: "杭州", type: "校招", requirements: ["计算机相关专业", "精通 Java/Go/C++至少一种", "熟悉 Spring Boot/Django", "了解分布式系统", "有实习经验优先"], link: "https://talent.alibaba.com", tags: ["Java", "Spring Boot", "后端"] },
+      { id: 4, title: "产品经理助理", company: "美团", industry: "互联网/本地生活", city: "北京", type: "校招", requirements: ["专业不限，理工科优先", "较强的逻辑思维和数据分析能力", "有产品实习经验优先", "良好的沟通协调能力", "对互联网产品有热情"], link: "https://zhaopin.meituan.com", tags: ["用户研究", "数据分析", "产品"] },
+      { id: 5, title: "前端开发实习生", company: "网易", industry: "互联网/游戏", city: "杭州", type: "实习", requirements: ["计算机相关专业", "精通 HTML/CSS/JavaScript", "熟悉 React/Vue", "了解 Webpack/Vite", "有个人项目优先"], link: "https://hr.163.com", tags: ["React", "JavaScript", "前端"] },
+      { id: 6, title: "UX设计师", company: "百度", industry: "互联网/AI", city: "深圳", type: "校招", requirements: ["设计/心理学相关专业", "精通 Figma/Sketch", "有用户研究方法论基础", "良好的审美能力", "有作品集"], link: "https://talent.baidu.com", tags: ["Figma", "用户研究", "设计"] },
+      { id: 7, title: "新媒体运营实习生", company: "京东集团", industry: "互联网/电商", city: "北京", type: "实习", requirements: ["新闻/传播/中文相关专业", "优秀的文案能力", "熟悉短视频平台运营", "有自媒体运营经验优先", "每周实习4天以上"], link: "https://zhaopin.jd.com", tags: ["文案写作", "新媒体运营", "视频剪辑"] },
+      { id: 8, title: "电商运营专员", company: "拼多多", industry: "互联网/电商", city: "上海", type: "校招", requirements: ["专业不限", "数据分析能力强", "熟悉电商平台规则", "有电商实习经验优先", "抗压能力强"], link: "https://careers.pinduoduo.com", tags: ["电商运营", "数据分析", "供应链"] },
+      { id: 9, title: "社区运营实习生", company: "小红书", industry: "互联网/社交", city: "上海", type: "实习", requirements: ["熟悉小红书平台生态", "有内容策划能力", "优秀的文案创作能力", "数据分析基础", "每周实习4天以上"], link: "https://job.xiaohongshu.com", tags: ["新媒体运营", "内容策划", "社群运营"] },
+      { id: 10, title: "推荐算法工程师", company: "快手科技", industry: "互联网/短视频", city: "北京", type: "校招", requirements: ["计算机/AI相关专业硕士及以上", "精通 C++/Python", "熟悉推荐系统算法", "有大规模数据处理经验", "在顶会发表论文优先"], link: "https://zhaopin.kuaishou.cn", tags: ["推荐系统", "机器学习", "深度学习"] },
+      { id: 11, title: "Golang后端开发", company: "哔哩哔哩", industry: "互联网/视频", city: "上海", type: "校招", requirements: ["计算机相关专业", "精通 Go 语言", "了解微服务架构", "熟悉 MySQL/Redis", "有开源项目贡献优先"], link: "https://jobs.bilibili.com", tags: ["Go", "微服务", "后端"] },
+      { id: 12, title: "国际化运营实习生", company: "抖音集团", industry: "互联网/内容", city: "北京", type: "实习", requirements: ["英语流利可作为工作语言", "了解海外社交媒体", "有内容运营经验", "数据分析能力", "实习期不少于3个月"], link: "https://jobs.bytedance.com", tags: ["海外运营", "英语", "内容运营"] },
+      { id: 13, title: "测试开发工程师", company: "腾讯科技", industry: "互联网/科技", city: "深圳", type: "校招", requirements: ["计算机相关专业", "熟悉 Python/Java", "了解自动化测试框架", "有 CI/CD 经验优先", "细心严谨"], link: "https://join.qq.com", tags: ["自动化测试", "Python", "CI/CD"] },
+      { id: 14, title: "数据工程师（大数据）", company: "蚂蚁集团", industry: "金融科技", city: "杭州", type: "校招", requirements: ["计算机/数据科学相关专业", "精通 SQL/Spark", "熟悉数据仓库建模", "有 Flink/实时计算经验优先", "了解数据治理"], link: "https://talent.antgroup.com", tags: ["大数据", "Spark", "数据仓库"] },
+      { id: 15, title: "海外电商运营", company: "SHEIN", industry: "跨境电商", city: "广州", type: "校招", requirements: ["英语流利，会小语种加分", "对跨境电商感兴趣", "数据分析能力", "了解海外市场文化", "有相关实习经验优先"], link: "https://www.sheingroup.com/careers", tags: ["跨境电商", "英语", "运营"] },
+      { id: 16, title: "用户增长产品经理", company: "携程集团", industry: "互联网/旅游", city: "上海", type: "校招", requirements: ["理工科背景优先", "有用户增长方法论", "AB测试经验", "数据驱动思维", "沟通协调能力强"], link: "https://job.ctrip.com", tags: ["用户增长", "产品", "AB测试"] },
+      { id: 17, title: "安全工程师", company: "字节跳动", industry: "互联网/内容", city: "杭州", type: "校招", requirements: ["计算机/网络安全相关专业", "熟悉渗透测试", "了解常见安全漏洞", "有 CTF 竞赛经验优先", "具备编程能力"], link: "https://jobs.bytedance.com", tags: ["网络安全", "渗透测试", "安全"] },
+      { id: 18, title: "算法工程师（大模型）", company: "百度", industry: "互联网/AI", city: "北京", type: "校招", requirements: ["AI/NLP方向硕士及以上", "熟悉 Transformer 架构", "有大模型训练/微调经验", "扎实编程功底", "有论文发表优先"], link: "https://talent.baidu.com", tags: ["NLP", "大模型", "深度学习"] },
+      { id: 19, title: "商业分析师", company: "美团", industry: "互联网/本地生活", city: "北京", type: "校招", requirements: ["统计学/经济学/商科背景", "精通 SQL 和 Excel", "有商业分析思维", "会 Python/R 加分", "有咨询/分析实习经验优先"], link: "https://zhaopin.meituan.com", tags: ["商业分析", "SQL", "战略"] },
+      { id: 20, title: "Java开发工程师", company: "京东集团", industry: "互联网/电商", city: "北京", type: "校招", requirements: ["计算机相关专业", "精通 Java 和 Spring", "了解分布式系统", "熟悉 MySQL/Redis", "有校内外项目经验"], link: "https://zhaopin.jd.com", tags: ["Java", "Spring Boot", "分布式"] },
+
+      // === 智能硬件/通信 (6个岗位) ===
+      { id: 21, title: "嵌入式软件开发工程师", company: "华为技术", industry: "通信/IT", city: "深圳", type: "校招", requirements: ["电子/通信/计算机相关专业", "精通 C/C++", "了解嵌入式 Linux", "有单片机开发经验", "熟悉操作系统原理"], link: "https://career.huawei.com", tags: ["C++", "嵌入式", "Linux"] },
+      { id: 22, title: "硬件工程师", company: "小米科技", industry: "智能硬件/IoT", city: "北京", type: "校招", requirements: ["电子工程/自动化相关专业", "掌握电路设计", "了解 PCB Layout", "有硬件调试经验", "了解 EDA 工具"], link: "https://hr.xiaomi.com", tags: ["电子工程", "PCB", "硬件"] },
+      { id: 23, title: "图像算法工程师", company: "OPPO", industry: "智能硬件", city: "深圳", type: "校招", requirements: ["计算机/EE方向硕士及以上", "精通图像处理/计算机视觉", "熟悉 OpenCV/TensorFlow", "有相机算法经验优先", "具备 C++ 编程能力"], link: "https://career.oppo.com", tags: ["图像处理", "计算机视觉", "C++"] },
+      { id: 24, title: "通信协议工程师", company: "中兴通讯", industry: "通信设备", city: "南京", type: "校招", requirements: ["通信/电子相关专业硕士", "了解 5G/LTE 协议栈", "精通 C/C++", "有通信仿真经验优先", "良好的英文文献阅读能力"], link: "https://job.zte.com.cn", tags: ["5G", "通信", "C++"] },
+      { id: 25, title: "机器人算法工程师", company: "大疆创新", industry: "无人机/机器人", city: "深圳", type: "校招", requirements: ["自动化/控制/计算机硕士及以上", "精通 SLAM/路径规划", "熟悉 ROS/仿真平台", "有机器人竞赛经验优先", "扎实的数学功底"], link: "https://we.dji.com", tags: ["机器人", "SLAM", "ROS"] },
+      { id: 26, title: "AI视觉产品经理", company: "海康威视", industry: "安防/AI视觉", city: "杭州", type: "校招", requirements: ["计算机/电子/光电相关专业", "了解计算机视觉技术", "有产品设计思维", "市场分析能力", "沟通表达能力强"], link: "https://www.hikvision.com/careers", tags: ["产品", "计算机视觉", "AI"] },
+
+      // === 金融/银行/证券 (8个岗位) ===
+      { id: 27, title: "量化研究员", company: "中信证券", industry: "金融/证券", city: "上海", type: "校招", requirements: ["数学/统计/物理/计算机相关专业", "精通 Python/R", "了解金融市场", "有量化竞赛经验优先", "硕士及以上学历"], link: "https://careers.citics.com", tags: ["Python", "数学", "量化"] },
+      { id: 28, title: "投资银行分析师", company: "中金公司", industry: "金融/投行", city: "北京", type: "校招", requirements: ["金融/经济/会计相关专业硕士", "财务建模能力强", "CPA/CFA优先", "英语流利", "有投行实习经验优先"], link: "https://www.cicc.com/careers", tags: ["投行", "财务建模", "金融"] },
+      { id: 29, title: "金融科技开发", company: "招商银行", industry: "金融/银行", city: "深圳", type: "校招", requirements: ["计算机/软件相关专业", "精通 Java/Python", "了解金融业务", "有支付/信贷系统经验优先", "良好的系统设计能力"], link: "https://career.cmbchina.com", tags: ["Java", "金融", "后端"] },
+      { id: 30, title: "行业研究员", company: "华泰证券", industry: "金融/证券", city: "上海", type: "校招", requirements: ["理工+金融复合背景优先", "优秀的逻辑分析能力", "擅长行业研究", "有行研实习经验", "硕士及以上学历"], link: "https://www.htsc.com.cn/careers", tags: ["行业研究", "金融", "分析"] },
+      { id: 31, title: "金融风控分析师", company: "中国平安", industry: "综合金融", city: "深圳", type: "校招", requirements: ["金融/统计/计算机相关专业", "了解信用/市场风险管理", "精通 Python/SQL", "有风控建模经验优先", "数据敏感度高"], link: "https://talent.pingan.com", tags: ["风险管理", "Python", "金融"] },
+      { id: 32, title: "基金研究员", company: "易方达基金", industry: "基金/资管", city: "广州", type: "校招", requirements: ["金融/经济/数学硕士及以上", "有投资研究能力", "精通 Excel/Bloomberg", "CFA 通过一级以上优先", "逻辑清晰表达能力强"], link: "https://www.efunds.com.cn", tags: ["基金", "投资分析", "金融"] },
+      { id: 33, title: "FinTech产品经理", company: "东方财富", industry: "金融科技", city: "上海", type: "校招", requirements: ["金融/计算机复合背景优先", "对金融产品有深入理解", "产品设计能力", "数据分析能力", "有炒股/基金投资经验加分"], link: "https://www.eastmoney.com", tags: ["金融科技", "产品", "投资"] },
+      { id: 34, title: "审计员（校招）", company: "普华永道", industry: "会计/咨询", city: "上海", type: "校招", requirements: ["会计/审计/财务相关专业", "CPA 通过科目优先", "英语流利", "细心严谨", "能适应出差"], link: "https://www.pwccn.com/zh/careers", tags: ["审计", "CPA", "财务"] },
+
+      // === 咨询/战略 (5个岗位) ===
+      { id: 35, title: "咨询分析师", company: "麦肯锡", industry: "管理咨询", city: "上海", type: "校招", requirements: ["专业不限，名校优先", "优秀的逻辑分析能力", "流利的英语口语", "有咨询实习经验优先", "抗压能力强"], link: "https://www.mckinsey.com/careers", tags: ["咨询", "英语", "分析"] },
+      { id: 36, title: "战略咨询顾问", company: "波士顿咨询", industry: "战略咨询", city: "北京", type: "校招", requirements: ["顶尖院校本科及以上", "有战略咨询实习经历", "卓越的分析和沟通能力", "英语可作为工作语言", "对商业有浓厚兴趣"], link: "https://careers.bcg.com", tags: ["战略", "咨询", "商业分析"] },
+      { id: 37, title: "数字化转型顾问", company: "德勤", industry: "会计/咨询", city: "深圳", type: "校招", requirements: ["计算机/管理科学相关专业", "了解数字化转型方法论", "有项目管理能力", "沟通表达优秀", "有IT咨询实习优先"], link: "https://www.deloitte.com/cn/careers", tags: ["数字化", "咨询", "项目管理"] },
+      { id: 38, title: "税务咨询顾问", company: "安永", industry: "会计/咨询", city: "上海", type: "校招", requirements: ["税务/会计/法律相关专业", "了解中国税法", "英语流利", "学习能力强", "有税务师方向优先"], link: "https://www.ey.com/zh_cn/careers", tags: ["税务", "咨询", "财务"] },
+      { id: 39, title: "风险咨询顾问", company: "毕马威", industry: "会计/咨询", city: "北京", type: "校招", requirements: ["财务/金融/风险管理相关专业", "了解内部控制框架", "数据分析能力", "逻辑思维缜密", "有风控实习优先"], link: "https://home.kpmg/cn/zh/home/careers.html", tags: ["风险管理", "咨询", "内控"] },
+
+      // === 快消/零售 (5个岗位) ===
+      { id: 40, title: "市场运营专员", company: "宝洁中国", industry: "快消", city: "广州", type: "校招", requirements: ["市场营销/工商管理相关专业", "优秀的沟通表达能力", "数据分析能力", "有校园活动策划经验", "英语流利"], link: "https://careers.pg.com.cn", tags: ["市场调研", "数据分析", "品牌"] },
+      { id: 41, title: "供应链管理培训生", company: "联合利华", industry: "快消", city: "上海", type: "校招", requirements: ["供应链/物流/工业工程专业", "数据分析能力", "英语流利", "有供应链相关经验优先", "沟通协调能力强"], link: "https://careers.unilever.com.cn", tags: ["供应链", "物流", "管培生"] },
+      { id: 42, title: "电商营销管培生", company: "欧莱雅", industry: "美妆/快消", city: "上海", type: "校招", requirements: ["营销/电商/传媒相关专业", "对美妆行业有热情", "熟悉抖音/小红书运营", "数据分析能力", "英语流利"], link: "https://careers.loreal.com", tags: ["电商", "品牌营销", "快消"] },
+      { id: 43, title: "品牌管理实习生", company: "耐克中国", industry: "运动/零售", city: "上海", type: "实习", requirements: ["市场营销/体育管理相关专业", "对运动品牌有深入了解", "有 campaign 策划经验", "英语流利", "实习期不少于3个月"], link: "https://jobs.nike.com", tags: ["品牌管理", "营销", "运动"] },
+      { id: 44, title: "数字化营销专员", company: "可口可乐", industry: "饮料/快消", city: "上海", type: "校招", requirements: ["数字营销/传媒相关专业", "有社交媒体运营经验", "数据分析能力", "创意策划能力", "英语流利"], link: "https://www.coca-colacompany.com/careers", tags: ["数字营销", "新媒体", "快消"] },
+
+      // === 医药/生物 (5个岗位) ===
+      { id: 45, title: "临床研究助理", company: "辉瑞中国", industry: "医药", city: "上海", type: "校招", requirements: ["临床医学/药学相关专业", "了解 GCP 规范", "英语读写流利", "有临床研究经验优先", "细致认真"], link: "https://www.pfizer.com.cn", tags: ["临床研究", "医药", "GCP"] },
+      { id: 46, title: "药物研发科学家", company: "恒瑞医药", industry: "医药研发", city: "连云港/上海", type: "校招", requirements: ["药学/化学/生物硕士及以上", "有药物合成或分析经验", "发表过相关论文优先", "实验操作能力扎实", "有创新精神"], link: "https://www.hengrui.com", tags: ["药物研发", "化学", "药学"] },
+      { id: 47, title: "医疗器械研发工程师", company: "迈瑞医疗", industry: "医疗器械", city: "深圳", type: "校招", requirements: ["生物医学工程/机械/电子相关专业", "有产品开发项目经验", "了解医疗行业法规", "动手能力强", "团队协作能力良好"], link: "https://www.mindray.com/cn/careers", tags: ["医疗器械", "研发", "生物医学"] },
+      { id: 48, title: "数据分析师（医药）", company: "药明康德", industry: "医药外包", city: "上海", type: "校招", requirements: ["生物信息学/统计学相关专业", "精通 Python/R", "了解药物研发流程", "有生信分析经验优先", "英语文献阅读能力"], link: "https://www.wuxiapptec.com/careers", tags: ["生物信息", "数据分析", "医药"] },
+      { id: 49, title: "医学联络官(MSL)", company: "百济神州", industry: "生物制药", city: "北京", type: "校招", requirements: ["临床医学/药学硕士及以上", "优秀的学术沟通能力", "了解肿瘤领域优先", "英语流利", "能适应出差"], link: "https://www.beigene.com.cn/careers", tags: ["医学", "肿瘤", "学术"] },
+
+      // === 新能源/制造/汽车 (6个岗位) ===
+      { id: 50, title: "电池研发工程师", company: "宁德时代", industry: "新能源/电池", city: "宁德", type: "校招", requirements: ["材料/化学/电化学硕士及以上", "有电池/电芯研发经验", "熟悉材料表征方法", "有创新科研能力", "英文文献阅读能力强"], link: "https://www.catl.com/careers", tags: ["电池研发", "材料", "新能源"] },
+      { id: 51, title: "自动驾驶算法工程师", company: "比亚迪", industry: "新能源汽车", city: "深圳", type: "校招", requirements: ["计算机/AI/自动化硕士及以上", "精通感知/规划/控制算法", "熟悉 ROS/C++/Python", "有自动驾驶项目经验优先", "有顶会论文加分"], link: "https://job.byd.com", tags: ["自动驾驶", "算法", "C++"] },
+      { id: 52, title: "智能座舱产品经理", company: "蔚来汽车", industry: "智能汽车", city: "上海", type: "校招", requirements: ["计算机/设计/汽车工程背景", "对智能汽车有热情", "产品设计能力", "用户研究经验", "跨部门沟通能力强"], link: "https://www.nio.com/careers", tags: ["智能座舱", "产品", "汽车"] },
+      { id: 53, title: "电气工程师", company: "特斯拉中国", industry: "电动汽车", city: "上海", type: "校招", requirements: ["电气/自动化相关专业", "精通 PLC/电气设计", "了解汽车电气架构", "英语流利", "动手能力强"], link: "https://www.tesla.cn/careers", tags: ["电气", "自动化", "汽车"] },
+      { id: 54, title: "机械结构工程师", company: "三一重工", industry: "工程机械", city: "长沙", type: "校招", requirements: ["机械工程/车辆工程专业", "精通 CAD/SolidWorks", "了解有限元分析", "有机械设计竞赛经验优先", "逻辑严谨"], link: "https://www.sany.com.cn", tags: ["机械设计", "CAD", "制造"] },
+      { id: 55, title: "智能制造工程师", company: "格力电器", industry: "家电制造", city: "珠海", type: "校招", requirements: ["工业工程/自动化/机械专业", "了解智能制造/工业4.0", "有 MES 系统经验优先", "数据分析能力", "精益生产知识"], link: "https://www.gree.com.cn", tags: ["智能制造", "工业工程", "自动化"] },
+
+      // === 新增热门方向 (5个岗位) ===
+      { id: 56, title: "ESG分析师", company: "蚂蚁集团", industry: "金融科技", city: "杭州", type: "校招", requirements: ["环境/金融/可持续发展相关专业", "了解 ESG 评级体系", "数据分析能力", "英语流利", "有碳中和相关知识"], link: "https://talent.antgroup.com", tags: ["ESG", "碳中和", "金融"] },
+      { id: 57, title: "Web3产品运营", company: "红杉中国", industry: "风险投资", city: "北京", type: "校招", requirements: ["对Web3/区块链有深入理解", "有 DeFi/NFT 项目经验优先", "优秀的英文读写能力", "有社区运营经验", "对新技术有热情"], link: "https://www.sequoiacap.com/china/careers", tags: ["Web3", "区块链", "运营"] },
+      { id: 58, title: "教育科技产品经理", company: "字节跳动", industry: "互联网/内容", city: "北京", type: "校招", requirements: ["教育/计算机/心理学背景", "了解在线教育产品", "用户体验设计能力", "数据分析驱动", "有教育行业热情"], link: "https://jobs.bytedance.com", tags: ["教育科技", "产品", "在线教育"] },
+      { id: 59, title: "AIGC内容创作实习生", company: "小红书", industry: "互联网/社交", city: "上海", type: "实习", requirements: ["传媒/设计/中文相关专业", "熟练使用 AI 创作工具(Midjourney等)", "有自媒体运营经验", "创意思维活跃", "每周实习4天以上"], link: "https://job.xiaohongshu.com", tags: ["AIGC", "内容创作", "新媒体"] },
+      { id: 60, title: "生物信息工程师", company: "华大基因", industry: "生物科技", city: "深圳", type: "校招", requirements: ["生物信息学/计算生物学硕士及以上", "精通 Python/R/Shell", "有基因组数据分析经验", "了解二代测序技术", "有生信工具开发经验优先"], link: "https://www.genomics.cn", tags: ["生物信息", "基因组", "Python"] },
+    ];
+
+    // 模拟 JD 描述库（覆盖主要岗位类型，analyzeResume 按 jobTitle 查找）
+    const JD_TEMPLATES = {
+      "数据分析师（校招）": "【岗位职责】\n1. 负责业务数据的提取、清洗、分析和可视化呈现\n2. 构建数据指标体系，监测业务健康度并输出分析报告\n3. 通过 A/B 测试和用户行为分析驱动产品优化\n4. 使用 Python/SQL 进行数据建模和用户画像构建\n5. 与产品、运营团队协作，提供数据决策支持\n\n【任职要求】\n1. 统计学、数学、计算机等相关专业本科及以上学历\n2. 精通 SQL，熟练使用 Python 进行数据分析\n3. 熟悉 Tableau/Power BI 等可视化工具\n4. 有机器学习项目经验者优先\n5. 具备良好的逻辑思维和数据敏感度\n6. 有用户增长、商业分析相关经验加分",
+      "AI 算法实习生": "【岗位职责】\n1. 参与 NLP/CV 相关算法研究与模型优化\n2. 负责数据预处理、特征工程和模型训练\n3. 跟踪前沿 AI 技术，撰写技术文档\n4. 协助将算法模型部署到生产环境\n5. 参与技术分享和代码评审\n\n【任职要求】\n1. 计算机、人工智能相关专业硕士及以上在读\n2. 熟悉 PyTorch/TensorFlow 等深度学习框架\n3. 有 NLP 或 CV 方向项目经验\n4. 扎实的数学基础（线性代数、概率论、优化理论）\n5. 在顶会/期刊发表过论文者优先\n6. 实习期不少于3个月，每周至少4天",
+      "后端开发工程师": "【岗位职责】\n1. 负责核心业务系统的后端设计与开发\n2. 参与系统架构设计和技术方案评审\n3. 优化系统性能，保障高可用和可扩展性\n4. 编写高质量代码和单元测试\n5. 与前端、产品团队紧密协作\n\n【任职要求】\n1. 计算机相关专业本科及以上学历\n2. 精通 Java/Go/C++ 中至少一种语言\n3. 熟悉 Spring Boot/Django 等主流框架\n4. 了解 MySQL/Redis/Kafka 等中间件\n5. 有分布式系统开发经验优先\n6. 良好的编码习惯和团队协作能力",
+      "产品经理助理": "【岗位职责】\n1. 协助产品经理进行需求分析和产品规划\n2. 撰写 PRD 文档，绘制产品原型\n3. 跟踪产品开发进度，协调设计、开发、测试团队\n4. 分析用户数据和反馈，优化产品体验\n5. 进行竞品分析和行业调研\n\n【任职要求】\n1. 专业不限，理工科背景优先\n2. 具备良好的逻辑思维和数据分析能力\n3. 熟练使用 Axure/Figma 等原型工具\n4. 有产品实习经验者优先\n5. 对互联网产品有深入理解",
+      "市场运营专员": "【岗位职责】\n1. 负责品牌营销活动的策划与执行\n2. 管理社交媒体账号，产出优质内容\n3. 分析市场数据和用户画像，优化投放策略\n4. 协调线上线下活动资源\n5. 撰写营销文案和活动报告\n\n【任职要求】\n1. 市场营销、工商管理等相关专业本科及以上\n2. 优秀的文字功底和创意能力\n3. 熟悉抖音/小红书/视频号等平台运营\n4. 具备数据分析能力\n5. 有校园活动策划经验者优先\n6. 英语 CET-6 及以上",
+      "前端开发实习生": "【岗位职责】\n1. 参与 Web 前端页面开发与维护\n2. 实现 UI 设计稿的高保真还原\n3. 优化前端性能和用户体验\n4. 与后端协作完成接口对接\n5. 编写可复用的前端组件\n\n【任职要求】\n1. 计算机相关专业本科及以上在读\n2. 精通 HTML/CSS/JavaScript\n3. 熟悉 React/Vue 框架\n4. 了解 Webpack/Vite 等构建工具\n5. 有个人项目或开源贡献优先\n6. 实习期不少于3个月",
+      "量化研究员": "【岗位职责】\n1. 研究开发量化交易策略\n2. 进行金融数据分析和因子挖掘\n3. 回测和优化交易模型\n4. 撰写策略研究报告\n5. 跟踪市场动态，调整策略参数\n\n【任职要求】\n1. 数学/统计/物理/计算机等理工科硕士及以上\n2. 精通 Python/R\n3. 了解金融市场基本知识\n4. 有 Kaggle 等竞赛经验优先\n5. 较强的数学建模能力",
+      "UX设计师": "【岗位职责】\n1. 负责产品的用户界面与交互设计\n2. 进行用户研究、可用性测试和体验优化\n3. 输出高保真原型和设计规范\n4. 与产品、开发团队紧密协作落地设计方案\n5. 持续跟踪产品体验指标并提出改进方案\n\n【任职要求】\n1. 设计学、心理学、HCI等相关专业本科及以上\n2. 精通 Figma/Sketch/Adobe XD\n3. 有用户研究方法论实践基础\n4. 良好的审美能力和设计感\n5. 有完整的作品集\n6. 了解前端技术加分",
+      "新媒体运营实习生": "【岗位职责】\n1. 负责官方新媒体账号的日常内容策划与运营\n2. 撰写高质量推文、短视频脚本和营销文案\n3. 跟踪热点话题，策划爆款内容提升账号影响力\n4. 分析运营数据，优化内容策略和发布时间\n5. 协助线上线下品牌活动的执行与推广\n\n【任职要求】\n1. 新闻传播、中文、广告等相关专业本科在读\n2. 优秀的文字功底和内容创意能力\n3. 熟悉抖音/小红书/B站等平台运营规则\n4. 会使用剪映/PR等视频工具优先\n5. 有自营账号经验者优先\n6. 每周实习至少4天，持续3个月以上",
+      "电商运营专员": "【岗位职责】\n1. 负责电商平台的日常运营和管理\n2. 策划并执行线上促销活动，提升GMV\n3. 分析运营数据，优化商品策略和流量获取\n4. 协同供应链和物流团队保障履约体验\n5. 跟踪竞品动态，迭代运营策略\n\n【任职要求】\n1. 专业不限，电商/市场营销相关优先\n2. 精通 Excel 和数据分析工具\n3. 了解淘宝/京东/拼多多等平台规则\n4. 有电商运营实习经验优先\n5. 抗压能力强，结果导向",
+      "Java开发工程师": "【岗位职责】\n1. 参与核心业务系统的设计与开发\n2. 负责服务端高性能、高可用的代码编写\n3. 参与技术方案评审和 Code Review\n4. 优化系统性能，解决线上问题\n5. 编写技术文档和维护单元测试\n\n【任职要求】\n1. 计算机相关专业本科及以上\n2. 精通 Java 语言和 Spring 框架\n3. 熟悉 MySQL/Redis/消息队列\n4. 了解分布式系统设计和微服务架构\n5. 有实习经验或完整项目经验者优先",
+      "投资银行分析师": "【岗位职责】\n1. 协助进行 IPO、并购重组等投行项目的执行\n2. 进行行业和公司研究，撰写分析报告\n3. 搭建财务模型，进行估值分析\n4. 制作 pitch book 和项目建议书\n5. 与客户、律师、会计师等各方沟通协调\n\n【任职要求】\n1. 金融、经济、会计等相关专业硕士及以上\n2. 财务建模和估值分析能力扎实\n3. 通过 CPA/CFA 科目优先\n4. 英语可作为工作语言\n5. 有投行/PE/咨询实习经验优先\n6. 能适应高强度工作节奏",
+      "自动驾驶算法工程师": "【岗位职责】\n1. 负责自动驾驶感知/规划/控制算法的研发与优化\n2. 进行多传感器融合算法设计和实现\n3. 算法仿真测试与实车验证\n4. 跟踪前沿自动驾驶技术并转化为工程实践\n5. 撰写技术文档和专利\n\n【任职要求】\n1. 计算机/AI/自动化/机器人专业硕士及以上\n2. 精通 C++/Python 编程\n3. 熟悉 ROS 或自动驾驶仿真平台\n4. 有 SLAM/路径规划/目标检测相关经验\n5. 在 CV/NLP/RL 顶会发表论文者优先",
+      "算法工程师（大模型）": "【岗位职责】\n1. 参与大规模语言模型(LLM)的训练与微调\n2. 进行 Prompt Engineering 和应用层开发\n3. 优化模型推理效率和服务部署\n4. 设计模型评估体系和数据管线\n5. 跟踪前沿大模型技术发展\n\n【任职要求】\n1. AI/NLP/计算机方向硕士及以上\n2. 深入理解 Transformer 和注意力机制\n3. 有大规模模型训练经验\n4. 精通 Python/C++ 和分布式训练框架\n5. 在 NLP/AI 顶会有发表经验优先",
+      "金融科技开发": "【岗位职责】\n1. 负责金融核心系统的设计与开发\n2. 参与支付/信贷/风控等业务系统的架构设计\n3. 保障金融系统的高可用和数据一致性\n4. 编写高质量的代码和单元测试\n5. 与技术团队一起攻克金融场景的技术难点\n\n【任职要求】\n1. 计算机相关专业本科及以上\n2. 精通 Java/Python，熟悉 Spring 框架\n3. 了解金融业务场景和合规要求\n4. 有分布式系统开发经验\n5. 责任心和风险意识强",
+      "商业分析师": "【岗位职责】\n1. 深入分析业务数据，洞察业务增长机会\n2. 搭建业务分析框架和指标体系\n3. 输出策略建议报告，驱动业务决策\n4. 与业务团队紧密合作推动策略落地\n5. 进行行业竞品研究和市场分析\n\n【任职要求】\n1. 统计学/经济学/商科或理工科背景\n2. 精通 SQL 和 Excel\n3. 良好的商业思维和逻辑分析能力\n4. 会 Python/R 进行数据分析加分\n5. 有咨询/互联网分析实习经验优先",
+    };
+
+    // ==================== 工具函数 ====================
+
+    function matchJobs(filters) {
+      const { major, skills, interests } = filters;
+      const allJobs = generateMockJobs();
+
+      return allJobs.map(job => {
+        let score = 50; // 基础分
+        const reasons = [];
+
+        // 专业匹配（覆盖新专业名称 + 通用回退机制）
+        const majorKeywords = {
+          // 工学
+          "计算机科学与技术": ["计算机", "软件", "AI", "算法", "开发", "前端", "后端", "数据", "云原生", "编程"],
+          "软件工程": ["软件", "开发", "编程", "Java", "前端", "后端", "测试", "架构"],
+          "人工智能": ["AI", "算法", "机器学习", "深度学习", "NLP", "CV", "数据"],
+          "数据科学与大数据技术": ["数据", "分析", "统计", "机器学习", "Python", "SQL", "大数据", "Hadoop"],
+          "电子信息工程": ["电子", "通信", "嵌入式", "硬件", "信号处理", "FPGA"],
+          "通信工程": ["通信", "5G", "网络", "协议", "信号", "基站"],
+          "自动化": ["自动化", "控制", "PLC", "机器人", "嵌入式", "工业"],
+          "电气工程及其自动化": ["电气", "电力", "自动化", "PLC", "新能源"],
+          "机械工程": ["机械", "设计", "制造", "CAD", "结构", "仿真"],
+          "车辆工程": ["车辆", "汽车", "底盘", "动力", "新能源", "自动驾驶"],
+          "土木工程": ["土木", "建筑", "结构", "工程管理", "BIM"],
+          "建筑学": ["建筑", "设计", "空间", "方案", "城市规划"],
+          "网络空间安全": ["安全", "网络", "渗透", "CTF", "加密", "攻防"],
+          "物联网工程": ["物联网", "IoT", "传感器", "嵌入式", "通信"],
+          "机器人工程": ["机器人", "自动化", "ROS", "SLAM", "控制"],
+          "材料科学与工程": ["材料", "研发", "半导体", "新能源", "电池"],
+          "能源与动力工程": ["能源", "动力", "热管理", "电池", "新能源"],
+          // 理学
+          "数学与应用数学": ["数学", "模型", "算法", "统计", "优化", "量化"],
+          "信息与计算科学": ["计算", "算法", "编程", "数据分析", "数学"],
+          "物理学": ["物理", "模型", "仿真", "光学", "量子"],
+          "化学": ["化学", "实验", "分析", "研发", "合成"],
+          "生物科学": ["生物", "实验", "研发", "医药", "基因"],
+          "统计学": ["统计", "数据分析", "模型", "机器学习", "Python", "量化"],
+          "应用统计学": ["统计", "数据分析", "商业分析", "Python", "SQL"],
+          "心理学": ["心理", "用户研究", "UX", "行为分析", "调研"],
+          // 经济学
+          "经济学": ["经济", "分析", "商业", "咨询", "金融", "战略"],
+          "金融学": ["金融", "量化", "财务", "投资", "银行", "证券"],
+          "金融工程": ["金融", "量化", "衍生品", "风险管理", "Python"],
+          "国际经济与贸易": ["贸易", "国际", "商务", "英语", "跨境电商"],
+          "财政学": ["财政", "税务", "预算", "公共", "经济"],
+          // 管理学
+          "工商管理": ["管理", "产品", "运营", "市场", "咨询", "财务", "战略"],
+          "市场营销": ["市场", "运营", "营销", "品牌", "新媒体", "文案", "电商"],
+          "会计学": ["财务", "会计", "审计", "税务", "报表"],
+          "财务管理": ["财务", "分析", "预算", "报告", "金融"],
+          "人力资源管理": ["HR", "招聘", "培训", "薪酬", "组织发展", "人力资源"],
+          "电子商务": ["电商", "运营", "营销", "供应链", "数据分析"],
+          "物流管理": ["物流", "供应链", "仓储", "配送", "运营"],
+          "供应链管理": ["供应链", "物流", "采购", "仓储", "运营管理"],
+          "信息管理与信息系统": ["信息", "系统", "ERP", "数据分析", "管理"],
+          "工程管理": ["工程", "项目管理", "建筑", "成本控制", "施工"],
+          "公共事业管理": ["公共", "行政", "管理", "政策", "政府"],
+          "行政管理": ["行政", "管理", "办公", "协调", "政府"],
+          // 文学
+          "汉语言文学": ["文字", "文案", "编辑", "内容", "写作", "策划"],
+          "英语": ["英语", "翻译", "商务", "海外", "外企", "国际化"],
+          "日语": ["日语", "翻译", "日企", "商务", "海外"],
+          "新闻学": ["新闻", "写作", "编辑", "采访", "媒体", "内容"],
+          "传播学": ["传播", "媒体", "公关", "内容", "品牌", "新媒体"],
+          "广告学": ["广告", "创意", "文案", "营销", "品牌", "策划"],
+          "网络与新媒体": ["新媒体", "运营", "短视频", "内容", "社交媒体"],
+          // 艺术学
+          "数字媒体艺术": ["设计", "动画", "视频", "3D", "游戏", "视觉"],
+          "视觉传达设计": ["设计", "视觉", "品牌", "UI", "平面", "创意"],
+          "产品设计": ["设计", "产品", "工业设计", "用户体验", "原型"],
+          "动画": ["动画", "3D", "游戏", "影视", "特效"],
+          // 法学
+          "法学": ["法律", "合规", "法务", "合同", "知识产权", "诉讼"],
+          "社会学": ["社会", "调研", "分析", "用户研究", "公共政策"],
+          "社会工作": ["社工", "社区", "公益", "服务", "管理"],
+          // 教育学
+          "教育学": ["教育", "培训", "课程", "教研", "教学"],
+          "教育技术学": ["教育", "技术", "在线教育", "教学", "产品"],
+          // 医学
+          "临床医学": ["医学", "临床", "诊断", "治疗", "医疗"],
+          "药学": ["药学", "药物", "研发", "化学", "制药"],
+          "护理学": ["护理", "医疗", "健康", "临床"],
+          "预防医学": ["医学", "公共卫生", "健康", "统计", "流行病"],
+          // 农学
+          "农学": ["农业", "种植", "研究", "技术", "植物"],
+          "食品科学与工程": ["食品", "研发", "质检", "安全", "生产"],
+          // 历史学/哲学
+          "历史学": ["研究", "文化", "编辑", "教育", "文博"],
+          "哲学": ["逻辑", "分析", "写作", "研究", "伦理"],
+        };
+
+        const mkw = majorKeywords[major] || [];
+        const jobText = job.title + " " + job.requirements.join(" ") + " " + job.tags.join(" ");
+        const majorMatch = mkw.filter(kw => jobText.includes(kw)).length;
+        if (majorMatch > 0) {
+          score += majorMatch * 5;
+          reasons.push(`你的${major}专业背景与该岗位有${majorMatch}个相关关键词匹配`);
+        }
+
+        // 技能匹配
+        if (skills.length > 0) {
+          const skillMatch = skills.filter(s => jobText.includes(s)).length;
+          if (skillMatch > 0) {
+            score += skillMatch * 8;
+            reasons.push(`你的${skills.filter(s => jobText.includes(s)).slice(0, 3).join('、')}技能与该岗位要求高度相关`);
+          }
+        }
+
+        // 兴趣匹配
+        if (interests.length > 0) {
+          const interestMatch = interests.filter(i => {
+            const iLower = i.toLowerCase();
+            return job.title.includes(i) || job.industry.includes(i) || job.tags.some(t => i.includes(t) || t.includes(i));
+          }).length;
+          if (interestMatch > 0) {
+            score += interestMatch * 4;
+          }
+        }
+
+        // 随机微调
+        score += Math.floor(Math.random() * 6);
+        score = Math.min(98, Math.max(55, score));
+
+        return {
+          ...job,
+          matchRate: score,
+          reason: reasons.length > 0 ? reasons.join("。") + "。" : `该岗位与你的背景有一定相关性，建议进一步了解。`
+        };
+      }).sort((a, b) => b.matchRate - a.matchRate);
+    }
+
+    function analyzeResume(resumeText, jobTitle) {
+      const jd = JD_TEMPLATES[jobTitle] || "【岗位职责】\n负责相关业务工作\n\n【任职要求】\n1. 相关专业背景\n2. 具备相关技能\n3. 有项目经验优先";
+
+      // 提取 JD 关键词
+      const jdKeywords = extractKeywords(jd);
+      const resumeKeywords = extractKeywords(resumeText);
+
+      // 核心解析：结构化解构简历
+      const sections = parseResumeSections(resumeText);
+      const educationList = extractEducationList(resumeText, sections);
+      const personalInfo = extractPersonalInfo(resumeText, sections);
+      const internshipList = extractInternshipList(sections);
+      const projectList = extractProjectList(sections);
+      const campusList = extractCampusList(sections);
+      const skillsList = extractSkillsList(resumeText);
+
+      // 计算各维度匹配度
+      const dimensions = {
+        major: calculateEducationMatch(resumeText, educationList, jd),
+        skills: calculateDimensionMatch(resumeText, jd, ["Python", "Java", "SQL", "React", "机器学习", "数据分析", "项目管理", "沟通", "英语", "Excel", "Tableau", "深度学习", "NLP", "Go", "Docker", "Kubernetes", "Spring", "Django", "Figma", "Sketch", "用户研究", "市场调研", "文案", "财务分析"]),
+        project: calculateDimensionMatch(resumeText, jd, ["项目", "开发", "实现", "设计", "优化", "搭建", "构建", "系统", "平台", "应用", "模型", "实验"]),
+        internship: calculateDimensionMatch(resumeText, jd, ["实习", "工作", "经历", "团队", "协作", "负责", "参与", "完成", "交付", "上线"]),
+        keywords: calculateKeywordOverlap(resumeKeywords, jdKeywords),
+        interest: calculateDimensionMatch(resumeText, jd, ["产品", "技术", "数据", "用户", "市场", "金融", "设计", "AI", "算法", "运营"]),
+      };
+
+      // 加权总分
+      const weights = { major: 0.15, skills: 0.30, project: 0.20, internship: 0.15, keywords: 0.10, interest: 0.10 };
+      let totalScore = 0;
+      for (const [dim, score] of Object.entries(dimensions)) {
+        totalScore += score * weights[dim];
+      }
+      totalScore = Math.round(totalScore);
+
+      // 生成分析说明
+      const analysis = generateAnalysis(dimensions, totalScore, resumeText, jd);
+
+      // 生成优化建议
+      const suggestions = generateSuggestions(dimensions, resumeText, jd, jdKeywords, resumeKeywords);
+
+      return {
+        totalScore, dimensions, analysis, suggestions,
+        educationList, personalInfo, internshipList, projectList, campusList, skillsList,
+        sections // 返回完整解析结果供 UI 展示
+      };
+    }
+
+    function extractKeywords(text) {
+      const commonWords = ["的", "和", "与", "是", "在", "有", "为", "了", "等", "及", "或", "对", "将", "从", "到", "以", "可以", "需要", "进行", "相关", "具备", "熟悉", "了解"];
+      const words = text.replace(/[^\u4e00-\u9fa5a-zA-Z0-9+#.\-_/]/g, ' ').split(/\s+/).filter(w => w.length > 1 && !commonWords.includes(w));
+      const freq = {};
+      words.forEach(w => { freq[w] = (freq[w] || 0) + 1; });
+      return Object.entries(freq).sort((a, b) => b[1] - a[1]).slice(0, 30).map(e => e[0]);
+    }
+
+    function calculateDimensionMatch(resume, jd, keywordList) {
+      const rLower = resume.toLowerCase();
+      const jLower = jd.toLowerCase();
+      let jdCount = 0, matchCount = 0;
+      keywordList.forEach(kw => {
+        if (jLower.includes(kw.toLowerCase())) {
+          jdCount++;
+          if (rLower.includes(kw.toLowerCase())) matchCount++;
+        }
+      });
+      if (jdCount === 0) return 60;
+      const score = Math.round((matchCount / jdCount) * 100);
+      return Math.max(30, Math.min(98, score + Math.floor(Math.random() * 10)));
+    }
+
+    // 教育背景维度匹配（利用多段教育经历）
+    function calculateEducationMatch(resume, educationList, jd) {
+      const jdLower = jd.toLowerCase();
+      let score = 50; // 基础分
+
+      // 检查 JD 要求的学历层次
+      const jdRequiresMaster = /硕士|研究生|Master/i.test(jd);
+      const jdRequiresBachelor = /本科|学士|Bachelor/i.test(jd);
+      const jdRequiresDoctor = /博士|Ph\.?D/i.test(jd);
+      const jdRequiresCollege = /大专|专科/i.test(jd);
+
+      // 用户最高学历
+      const hasDoctor = educationList.some(e => e.degree === '博士');
+      const hasMaster = educationList.some(e => e.degree === '硕士');
+      const hasBachelor = educationList.some(e => e.degree === '本科' || e.degree === '学士');
+      const hasCollege = educationList.some(e => e.degree === '大专' || e.degree === '专科');
+
+      const resumeHighestDegree = hasDoctor ? '博士' : hasMaster ? '硕士' : hasBachelor ? '本科' : hasCollege ? '大专' : '';
+
+      // 学历匹配加分
+      if (jdRequiresDoctor && hasDoctor) score += 25;
+      else if (jdRequiresDoctor && hasMaster) score += 10; // 硕士申博士岗位
+      else if (jdRequiresMaster && hasMaster) score += 25;
+      else if (jdRequiresMaster && hasBachelor) score += 10; // 本科申硕士岗位
+      else if (jdRequiresBachelor && (hasBachelor || hasMaster || hasDoctor)) score += 25;
+      else if (jdRequiresCollege && hasCollege) score += 20;
+
+      // 多段教育经历加分（说明学历层次丰富）
+      if (educationList.length >= 2) score += 10;
+      if (educationList.length >= 3) score += 5;
+
+      // 专业匹配
+      const jdMajorKeywords = ['计算机', '软件', 'AI', '算法', '开发', '前端', '后端', '数据',
+        '数学', '统计', '金融', '经济', '会计', '财务', '市场', '设计', '新闻', '传播',
+        '管理', '工程', '物理', '化学', '生物', '心理', '社会', '法律', '英语'];
+      const userMajors = educationList.map(e => e.major).filter(Boolean).join(' ');
+      const userSchools = educationList.map(e => e.school).filter(Boolean).join(' ');
+
+      let majorMatchCount = 0;
+      let jdMajorCount = 0;
+      for (const kw of jdMajorKeywords) {
+        if (jdLower.includes(kw.toLowerCase())) {
+          jdMajorCount++;
+          if (userMajors.includes(kw) || resume.includes(kw)) majorMatchCount++;
+        }
+      }
+      if (jdMajorCount > 0) {
+        score += Math.round((majorMatchCount / jdMajorCount) * 25);
+      }
+
+      // 名校加分（简单的名校列表）
+      const topSchools = ['清华', '北大', '浙江大学', '复旦大学', '上海交通', '南京大学', '武汉大学', '华中科技',
+        '中国科学技术', '中山大学', '哈尔滨工业', '西安交通', '同济大学', '北京航空航天', '中国人民大学',
+        '北京理工', '南开大学', '天津大学', '东南大学', '厦门大学', '四川大学', '电子科技'];
+      const hasTopSchool = topSchools.some(s => userSchools.includes(s));
+      if (hasTopSchool) score += 5;
+
+      return Math.max(30, Math.min(98, score));
+    }
+
+    function calculateKeywordOverlap(resumeKW, jdKW) {
+      const intersection = resumeKW.filter(k => jdKW.includes(k));
+      const union = [...new Set([...resumeKW, ...jdKW])];
+      if (union.length === 0) return 50;
+      const score = Math.round((intersection.length / union.length) * 100);
+      return Math.max(25, Math.min(95, score + Math.floor(Math.random() * 15)));
+    }
+
+    function generateAnalysis(dimensions, totalScore, resume, jd) {
+      const strong = [];
+      const weak = [];
+      for (const [dim, score] of Object.entries(dimensions)) {
+        const names = { major: "专业背景", skills: "技能", project: "项目经历", internship: "实习经历", keywords: "关键词", interest: "职业兴趣" };
+        if (score >= 70) strong.push(names[dim]);
+        else weak.push(names[dim]);
+      }
+
+      let text = `总体匹配度 ${totalScore}%，`;
+      if (strong.length > 0) text += `你在${strong.join('、')}方面表现较好。`;
+      if (weak.length > 0) text += `但在${weak.join('、')}方面还有提升空间。`;
+      text += "建议重点补充岗位JD中的核心关键词和相关项目经历描述。";
+      return text;
+    }
+
+    // ===== 小红书风格优化建议（返回结构化对象：优势/缺陷/建议/小红书高赞技巧） =====
+    function generateSuggestions(dimensions, resume, jd, jdKW, resumeKW) {
+      const advantages = [];   // 简历优势
+      const defects = [];      // 简历缺陷
+      const suggestions = [];  // 具体优化建议
+      const xhsTips = [];      // 小红书高赞高收藏笔记的优化方法论
+
+      const dimNames = { major: '专业背景', skills: '技能', project: '项目经历', internship: '实习经历', keywords: '关键词', interest: '职业兴趣' };
+
+      // ============ 一、分析优势（维度分数 >= 75 为优势） ============
+      for (const [dim, score] of Object.entries(dimensions)) {
+        if (score >= 75) {
+          if (dim === 'skills') advantages.push('技能匹配度高：你的技能与目标岗位高度契合，是简历的核心亮点，建议在简历前1/3位置加粗展示');
+          else if (dim === 'project') advantages.push('项目经历出彩：你的项目经验与岗位需求匹配度较高，建议在面试中重点展开STAR法则描述');
+          else if (dim === 'internship') advantages.push('实习/工作经历扎实：有实际工作经验支撑，这是HR最看重的部分，继续保持真实数据化描述');
+          else if (dim === 'major') advantages.push('专业背景对口：你的学历专业与岗位要求匹配，可以突出相关课程和学术成绩');
+          else if (dim === 'keywords') advantages.push('关键词覆盖良好：你的简历已经包含JD中大部分核心术语，ATS筛选通过率较高');
+          else if (dim === 'interest') advantages.push('职业兴趣匹配：你的兴趣方向与目标岗位高度一致，在面试中可以自然地表达职业热情');
+        }
+      }
+      // 至少保留一条优势
+      if (advantages.length === 0) {
+        advantages.push('已完成简历基础结构梳理：简历已具备完整的模块框架（个人信息、教育背景、经历、技能），这是优化的好起点');
+      }
+
+      // ============ 二、分析缺陷（维度分数 < 60 为缺陷） ============
+      for (const [dim, score] of Object.entries(dimensions)) {
+        if (score < 60) {
+          if (dim === 'skills') {
+            const missingKws = jdKW.filter(k => !resumeKW.includes(k)).slice(0, 5);
+            if (missingKws.length > 0) {
+              defects.push(`技能关键词严重缺失：JD要求但简历中未提及「${missingKws.join('、')}」，这是ATS自动筛选的首要淘汰原因`);
+            } else {
+              defects.push('技能展示不够突出：虽然技能点存在，但散落在简历各处，没有形成集中的「技能特长」模块');
+            }
+          } else if (dim === 'project') {
+            defects.push('项目经历缺乏亮点：描述过于平淡，没有量化成果和具体技术栈，HR看完无法判断你的实际能力水平');
+          } else if (dim === 'internship') {
+            defects.push('实习/工作经历薄弱：缺少与目标岗位相关的实际工作经验，这是简历最大的硬伤');
+          } else if (dim === 'major') {
+            defects.push('专业匹配度低：学历专业与目标岗位不对口，需要在其他方面（项目、技能、证书）弥补劣势');
+          } else if (dim === 'keywords') {
+            defects.push('关键词覆盖率不足：简历中缺少太多JD核心术语，ATS系统初筛直接淘汰的风险很大');
+          } else if (dim === 'interest') {
+            defects.push('职业兴趣方向不明确：简历中没有体现与目标岗位相关的兴趣或职业规划');
+          }
+        }
+      }
+      // 如果没有明显缺陷，也要给出一个提示
+      if (defects.length === 0) {
+        defects.push('简历整体表现较好，无明显短板，但仍有优化空间让简历更加出彩');
+      }
+
+      // ============ 三、具体优化建议 ============
+      if (dimensions.skills < 70) {
+        const missingKws = jdKW.filter(k => !resumeKW.includes(k)).slice(0, 3);
+        if (missingKws.length > 0) {
+          suggestions.push(`技能关键词补充：将「${missingKws.join('、')}」自然融入项目描述和技能栏，提高ATS筛选通过率`);
+        } else {
+          suggestions.push('技能可视化：将核心技能放在简历前1/3位置，用标签样式展示，让HR一眼看到');
+        }
+      }
+
+      if (dimensions.keywords < 65) {
+        suggestions.push('关键词密度提升：在项目描述和实习经历中自然植入更多JD术语，避免「做了什么」的流水账，侧重「解决了什么问题+用了什么技术+产生了什么价值」');
+      }
+
+      if (dimensions.project < 70) {
+        suggestions.push('项目描述格式统一：每条项目按「项目名称 | 时间 | 你的角色」开头，用3-5个要点描述核心工作与成果，每个要点15-25字');
+      }
+
+      if (dimensions.internship < 70) {
+        suggestions.push('实习经历数据化：每条工作描述补充具体数字（完成X份/服务Y名/提升Z%），避免只写岗位职责不写业绩');
+      }
+
+      if (dimensions.major < 65) {
+        suggestions.push('弥补专业不对口：在自我评价中列出3-5门与目标岗位高度相关的课程或MOOC证书，展示自学能力和专业素养');
+      }
+
+      // 通用优化建议
+      if (suggestions.length < 3) {
+        suggestions.push('自我评价去虚向实：删除"吃苦耐劳、认真负责"等无效形容词，改为「教育背景+核心技能+最亮眼成就」三点式摘要');
+      }
+      if (suggestions.length < 4) {
+        suggestions.push('经历排序策略：将和目标岗位最相关的项目/实习放在最前面，让HR在5秒内看到重点匹配信息');
+      }
+      if (suggestions.length < 5) {
+        suggestions.push('定制化投递：每次投递前花5分钟对照JD微调关键词和经历排序，让每份简历都是「定制版」');
+      }
+
+      // ============ 四、小红书高赞高收藏笔记的优化方法论 ============
+      xhsTips.push({
+        title: 'STAR法则升级版：CARL模型',
+        icon: '⭐',
+        content: 'Context（背景）→ Action（行动）→ Result（结果）→ Learning（收获），比传统STAR多一层反思，面试时更有深度。小红书#简历优化 话题下10w+收藏',
+        source: '小红书高赞笔记：面试官最爱的简历写法'
+      });
+      xhsTips.push({
+        title: 'HR阅读习惯：F型扫描法则',
+        icon: '👁️',
+        content: 'HR平均只看7.4秒简历，阅读路径呈F型。简历左上方和信息密集处是黄金区域，把最亮眼的经历放在这里。小红书#简历模板 收藏50w+',
+        source: '小红书爆款笔记：HR亲述简历筛选流程'
+      });
+      xhsTips.push({
+        title: '量化表达六维法',
+        icon: '📊',
+        content: '每条经历用以下6个维度之一量化：规模（多少人/多少钱）、速度（提升X%效率）、质量（错误率降低X%）、频率（每周处理X件）、排名（Top X/X）、影响（覆盖X用户）。小红书#简历干货 20w+赞',
+        source: '小红书高赞笔记：简历这样写，面试邀约多3倍'
+      });
+      xhsTips.push({
+        title: '一页纸原则 + 3秒关键词测试',
+        icon: '📄',
+        content: '校招简历必须控制在一页A4纸内。写完简历后找朋友做3秒关键词测试：看一眼后能记住哪3个词？如果记不住，说明关键词不突出。小红书#秋招简历 话题30w+讨论',
+        source: '小红书高赞笔记：大厂HR教你写简历'
+      });
+
+      return { advantages, defects, suggestions, xhsTips };
+    }
+
+    // ==================== 简历结构解析（小红书标准八大模块） ====================
+    // 小红书标准简历模块顺序：求职意向 → 基本信息 → 教育背景 → 自我评价 → 实习经历 → 项目经历 → 校园经历 → 技能证书
+
+    // ===== 核心工具：剥离行首/行尾的所有装饰符号和编号 =====
+    // 返回剥离后的纯文本内容，以及是否剥离了东西（用于判断是否是标题行）
+    function stripDecorations(line) {
+      if (!line) return { core: '', wasDecorated: false };
+      let s = line.trim();
+      if (!s) return { core: '', wasDecorated: false };
+
+      // 1. 剥离行尾的所有装饰符（冒号、括号、短线、等号、星号等）
+      s = s.replace(/[\s：:\-=_*#~·•、。，；;！!？?…·]+$/, '');
+
+      // 2. 剥离行首的装饰符：
+      //    - 几何形状 (■▲●★◆▼▶▸ etc. U+25A0-25FF)
+      //    - 杂项符号 (☀☎☑ etc. U+2600-26FF)
+      //    - 装饰符号 (✅✂ etc. U+2700-27BF)
+      //    - 杂项符号与箭头 (⬀ etc. U+2B00-2BFF)
+      //    - 制表符/框线字符 (│┃ etc. U+2500-257F)
+      //    - 箭头 (←↑→↓ etc. U+2190-21FF)
+      //    - 项目符号/省略号/不间断空格
+      //    - 全角括号和标点 (（【 etc. U+FF00-FFEF)
+      //    - CJK 符号和标点 U+3000-303F (、。〃 etc.)
+      s = s.replace(/^[\s\u00A0\u2022\u2026\u2010-\u2015\u2018-\u201D\u2032-\u2037\u2042\u2049\u2190-\u21FF\u2300-\u23FF\u2500-\u257F\u25A0-\u25FF\u2600-\u26FF\u2700-\u27BF\u2900-\u297F\u2B00-\u2BFF\u3000-\u303F\uFE00-\uFE0F\uFF00-\uFFEF]+/g, '');
+
+      // 3. 剥离行首的数字编号（如 "1." "1、" "1）" "（1）" "一、" "（一）" 等）
+      s = s.replace(/^[（(]?\s*\d+\s*[.、，．)）]\s*/g, '');
+      s = s.replace(/^[（(]?\s*[一二三四五六七八九十]+[.、，．)]\s*/g, '');
+      s = s.replace(/^[（(]\s*\d+\s*[)）]\s*/g, '');
+      s = s.replace(/^[（(]\s*[一二三四五六七八九十]+\s*[)）]\s*/g, '');
+
+      // 4. 再次剥离行首残留的符号和空格
+      s = s.replace(/^[\s\u3000\u00A0\u2022\u2026=\-*#~·•|│┆┊┋┇┈┉]+/g, '');
+
+      // 5. 剥离行尾残留
+      s = s.replace(/[\s：:=_*#~·•…]+$/g, '').trim();
+
+      const wasDecorated = s !== line.trim();
+      return { core: s, wasDecorated };
+    }
+
+    // ===== 简历模块关键词库（集中管理，便于扩展） =====
+    const SECTION_KEYWORDS = {
+      jobIntent:   ['求职意向', '意向岗位', '目标岗位', '期望岗位', '应聘岗位', '意向职位', '求职目标', '期望职位', '期望薪资', '求职方向', '意向城市', '期望城市'],
+      personal:    ['个人信息', '基本信息', '个人资料', '联系方式', '个人简历', '关于我', '个人档案', '基础信息', '本人信息'],
+      education:   ['教育背景', '教育经历', '学历背景', '学习经历', '教育信息', '学历信息', '教育情况', '教育', '学历'],
+      selfEval:    ['自我评价', '个人评价', '自我介绍', '个人总结', '个人优势', '核心竞争力', '能力优势', '自我认知', '个人特质', '性格特点', '个人能力'],
+      internship:  ['实习经历', '实习经验', '工作经历', '工作经验', '工作履历', '职场经历', '社会实践', '实习实训', '实践经历', '工作实习', '任职经历', '职业经历'],
+      projects:    ['项目经历', '项目经验', '个人项目', '课程项目', '科研项目', '项目作品', '项目成果', '项目展示', '项目实践', '实验室项目', '比赛项目', '竞赛项目'],
+      campus:      ['校园经历', '校园活动', '社团经历', '学生工作', '校内实践', '校内活动', '课外活动', '社团活动', '组织经历', '领导经历', '志愿者经历', '公益经历', '志愿服务', '在校经历'],
+      skills:      ['技能证书', '专业技能', '技能特长', '技术栈', '语言能力', '证书资质', '所获证书', '专业证书', '个人技能', '相关技能', '能力证书', '职业技能', 'IT技能', '计算机技能'],
+      awards:      ['荣誉奖项', '获奖情况', '所获荣誉', '获奖经历', '荣誉奖励', '获奖记录', '荣誉与奖项', '荣誉称号', '获奖', '奖项'],
+      courses:     ['主修课程', '相关课程', '核心课程', '课程设置', '所学课程', '课程'],
+      training:    ['培训经历', '培训课程', '进修经历', '专业培训'],
+    };
+
+    // 构建反向索引：关键词 -> 模块名
+    const KEYWORD_TO_SECTION = {};
+    for (const [sec, keywords] of Object.entries(SECTION_KEYWORDS)) {
+      for (const kw of keywords) {
+        KEYWORD_TO_SECTION[kw] = sec;
+      }
+    }
+
+    // 判断是否为简历模块标题行（增强版：先全面剥离装饰，再用关键词库匹配）
+    function isSectionHeader(line) {
+      if (!line || !line.trim()) return false;
+      const { core, wasDecorated } = stripDecorations(line);
+      if (core.length < 2 || core.length > 30) return false;
+
+      // 精确匹配关键词库中的任意一个
+      for (const kw of Object.keys(KEYWORD_TO_SECTION)) {
+        if (core === kw || core.startsWith(kw + ' ') || core.startsWith(kw + '（') || core.startsWith(kw + '(') || core.startsWith(kw + ':')) {
+          return true;
+        }
+      }
+
+      // 关键词含于 core 中（core 长度 < 12，避免长文本误匹配）
+      if (core.length < 12) {
+        for (const kw of Object.keys(KEYWORD_TO_SECTION)) {
+          if (kw.length >= 3 && core.includes(kw)) return true;
+        }
+      }
+
+      return false;
+    }
+
+    // 判断标题属于哪个模块（增强版）
+    function getSectionType(line) {
+      if (!line || !line.trim()) return null;
+      const { core } = stripDecorations(line);
+      if (core.length < 2) return null;
+
+      // 优先精确匹配
+      for (const kw of Object.keys(KEYWORD_TO_SECTION)) {
+        if (core === kw || core.startsWith(kw + ' ') || core.startsWith(kw + '（') || core.startsWith(kw + '(') || core.startsWith(kw + ':')) {
+          return KEYWORD_TO_SECTION[kw];
+        }
+      }
+
+      // 包含匹配（优先级排序：更长的关键词优先）
+      const matches = [];
+      for (const kw of Object.keys(KEYWORD_TO_SECTION)) {
+        if (kw.length >= 3 && core.includes(kw)) {
+          matches.push({ kw, len: kw.length, section: KEYWORD_TO_SECTION[kw] });
+        }
+      }
+      matches.sort((a, b) => b.len - a.len);
+
+      if (matches.length > 0) {
+        // 检查是否有歧义（如 "教育经历" vs "教育"）
+        const top = matches[0];
+        if (matches.length === 1 || top.len > matches[1].len + 1) {
+          return top.section;
+        }
+        // 歧义：取最长匹配
+        return top.section;
+      }
+
+      return null;
+    }
+
+    // 判断一行是否是明显的个人信息内容
+    function isPersonalContent(line) {
+      const clean = line.replace(/^[•\-\*\d.\s、▶▸]+/, '').trim();
+      return (
+        /^(姓名|电话|手机|邮箱|Email|性别|年龄|出生|籍贯|地址|政治面貌|民族|身高|体重|微信|QQ|现居|所在地|居住地|户口)[：:\s]/.test(clean) ||
+        /^1[3-9]\d{9}$/.test(clean) || // 纯手机号
+        /^[\w.\-+]+@[\w.\-]+\.\w+$/.test(clean) || // 纯邮箱
+        /^[\u4e00-\u9fa5]{2,4}$/.test(clean) // 纯中文名（2-4字）
+      );
+    }
+
+    // ==================== 统一文本预处理（参考美团等大厂解析模式） ====================
+    // 清理不可识别符号、修复数字后换行断裂、规范化空白
+    function preprocessText(text) {
+      if (!text || !text.trim()) return '';
+
+      let cleaned = text;
+
+      // 1. 移除不可见控制字符（保留换行 \n 和制表符 \t）
+      cleaned = cleaned.replace(/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/g, '');
+
+      // 2. 移除无法识别的符号，只保留：
+      //    中文(\u4e00-\u9fff)、ASCII 可打印字符(\u0020-\u007E)、
+      //    常用中文标点(\u3000-\u303F、\uFF00-\uFFEF)、
+      //    常用特殊符号(项目符号\u2022、省略号\u2026、引号\u2018-\u201D、
+      //    间隔号\u00B7、不间断空格\u00A0、连字符\u2010-\u2015)
+      cleaned = cleaned.replace(/[^\u4e00-\u9fff\u0020-\u007E\u3000-\u303F\uFF00-\uFFEF\n\r\t\u2022\u2026\u2018-\u201D\u00B7\u00A0\u2010-\u2015\u00AD]/g, ' ');
+
+      // 3. PDF/DOCX 常见问题：中文之间被插入多余空格（中文不需要空格分隔词）
+      cleaned = cleaned.replace(/([\u4e00-\u9fff])\s+([\u4e00-\u9fff])/g, '$1$2');
+
+      // 修复4：数字/字母后紧跟换行导致的文本断裂
+      // 场景："2023.06\n科技有限公司" → "2023.06 科技有限公司"
+      // 但下一行是模块标题 → 绝不合并
+      const lines = cleaned.split('\n');
+      const mergedLines = [];
+      for (let i = 0; i < lines.length; i++) {
+        let line = lines[i].trim();
+        if (!line) { mergedLines.push(''); continue; }
+
+        if (i + 1 < lines.length) {
+          const nextLine = lines[i + 1].trim();
+          if (nextLine && nextLine.length > 1) {
+            // 当前行以数字、字母、或右括号结束 → 可能被误换行
+            const endsWithBreakPoint = /[\d)\]）》>a-zA-Z]$/.test(line);
+            // 下一行以中文或左括号开始 → 是内容的延续
+            const nextStartsContent = /^[\u4e00-\u9fff(（]/.test(nextLine);
+            // 下一行是否是模块标题或新条目（不应合并）— 使用增强版 isSectionHeader
+            const nextIsNewEntry = (
+              isSectionHeader(nextLine) ||
+              /^\d{4}[年.\-/]/.test(nextLine.trim()) ||  // 日期开头的新条目
+              /^\d+[.、．)]/.test(nextLine.trim())       // 编号列表开头
+            );
+
+            if (endsWithBreakPoint && nextStartsContent && !nextIsNewEntry && line.length < 60 && nextLine.length > 1 && !isSectionHeader(line)) {
+              // 合并破碎的行
+              if (line.endsWith('-') || line.endsWith('—')) {
+                // 连字符结尾，英文单词断裂，直接拼接
+                line = line.slice(0, -1) + nextLine;
+              } else {
+                line = line + ' ' + nextLine;
+              }
+              i++; // 跳过已合并的下一行
+            }
+          }
+        }
+        mergedLines.push(line);
+      }
+      cleaned = mergedLines.join('\n');
+
+      // 5. 合并后再次清理中文间多余空格
+      cleaned = cleaned.replace(/([\u4e00-\u9fff])\s+([\u4e00-\u9fff])/g, '$1$2');
+
+      // 6. 规范化空白
+      cleaned = cleaned.replace(/[ \t]{2,}/g, ' ');       // 多个空格/制表符 → 单个空格
+      cleaned = cleaned.replace(/\n{3,}/g, '\n\n');       // 多个连续空行 → 单个空行
+
+      // 7. 清理纯装饰线（由 — = _ * # 等重复符号组成的行）
+      cleaned = cleaned.replace(/\n[=\-—_\*#~]{4,}\n/g, '\n');
+
+      // 8. 清理行首行尾多余空白
+      cleaned = cleaned.replace(/^[ \t\n]+|[ \t\n]+$/g, '');
+
+      return cleaned;
+    }
+
+    // 核心函数：解析简历为结构化模块
+    function parseResumeSections(text) {
+      // 首先进行文本预处理：清理符号、修复换行断裂
+      const processedText = preprocessText(text);
+      const rawLines = processedText.split('\n').map(l => l.trim());
+
+      // ===== 第一遍：扫描所有可能的标题位置（用于保护不被合并） =====
+      const lineIsHeader = new Array(rawLines.length).fill(false);
+      for (let i = 0; i < rawLines.length; i++) {
+        lineIsHeader[i] = isSectionHeader(rawLines[i]);
+      }
+
+      // ===== 预处理：智能合并被硬换行拆散的短行（但绝不合并标题行） =====
+      const lines = [];
+      for (let i = 0; i < rawLines.length; i++) {
+        const line = rawLines[i];
+        if (!line) { lines.push(''); continue; }
+        // 当前行是标题 → 不合并
+        if (lineIsHeader[i]) { lines.push(line); continue; }
+
+        if (i + 1 < rawLines.length && rawLines[i + 1]) {
+          const nextLine = rawLines[i + 1];
+          // 下一行是标题 → 绝不合并
+          if (lineIsHeader[i + 1]) { lines.push(line); continue; }
+
+          const thisEnds = /[。！？，、；：）\)》>」』"']$/.test(line);
+          const nextStarts = /^[【\[「『（(]|^(姓名|电话|手机|邮箱|教育|实习|项目|技能|自我|校园|求职|意向|工作|荣誉|证书|培训|主修|论文|时间|学校|专业|学历|岗位|公司)/.test(nextLine);
+          if (!thisEnds && !nextStarts && nextLine.length > 1 && line.length < 60) {
+            lines.push(line + ' ' + nextLine);
+            i++;
+            continue;
+          }
+        }
+        lines.push(line);
+      }
+
+      // ===== 第二遍：重新扫描合并后的标题位置 =====
+      const mergedLineIsHeader = new Array(lines.length).fill(false);
+      for (let i = 0; i < lines.length; i++) {
+        mergedLineIsHeader[i] = isSectionHeader(lines[i]);
+      }
+
+      const sections = {
+        jobIntent: [],   // 求职意向
+        personal: [],    // 个人信息
+        education: [],   // 教育背景
+        selfEval: [],    // 自我评价
+        internship: [],  // 实习/工作经历
+        projects: [],    // 项目经历
+        campus: [],      // 校园经历
+        skills: [],      // 技能证书
+        awards: [],      // 荣誉奖项
+        courses: [],     // 主修课程
+        training: [],    // 培训经历
+        others: [],      // 其他
+      };
+
+      // ===== 构建「空白行分割的文本块」作为备用边界 =====
+      // 一段空白行前后的内容大概率属于不同模块
+      const blankBoundaries = new Set();
+      for (let i = 1; i < lines.length; i++) {
+        if (!lines[i].trim() && i + 1 < lines.length && lines[i + 1].trim()) {
+          blankBoundaries.add(i + 1); // 空白行后的下一行是潜在模块开始
+        }
+      }
+
+      let currentSection = 'others';
+      let lineIndex = 0;
+
+      // ===== 第三遍：按标题行切分主流程 =====
+      while (lineIndex < lines.length) {
+        const line = lines[lineIndex];
+
+        // 空行：可能是模块分隔
+        if (!line || !line.trim()) {
+          lineIndex++;
+          continue;
+        }
+
+        // 检查当前行是否为标题行
+        const isHeader = mergedLineIsHeader[lineIndex];
+        const isAtBlankBoundary = blankBoundaries.has(lineIndex);
+
+        if (isHeader) {
+          const sectionType = getSectionType(line);
+          if (sectionType) {
+            currentSection = sectionType;
+            lineIndex++;
+            // 收集该模块下的所有行，直到遇到下一个标题
+            while (lineIndex < lines.length) {
+              const nextL = lines[lineIndex];
+              if (mergedLineIsHeader[lineIndex]) break;
+              if (nextL && nextL.trim()) {
+                sections[currentSection].push(nextL.trim());
+              }
+              lineIndex++;
+            }
+            continue;
+          }
+        }
+
+        // 空白行边界 + 下一行有模块特征：尝试作为隐式模块开始
+        if (isAtBlankBoundary && currentSection === 'others') {
+          const { core } = stripDecorations(line);
+          // 尝试从核心文本中识别模块
+          const inferredType = getSectionType(core);
+          if (inferredType) {
+            currentSection = inferredType;
+            sections[currentSection].push(line);
+            lineIndex++;
+            continue;
+          }
+        }
+
+        // 非标题行的智能推断
+        if (currentSection === 'others') {
+          if (isPersonalContent(line)) {
+            currentSection = 'personal';
+          } else if (/大学|学院|University|College/.test(line) && /\d{4}/.test(line)) {
+            currentSection = 'education';
+          }
+        }
+
+        if (line.trim()) {
+          sections[currentSection].push(line);
+        }
+        lineIndex++;
+      }
+
+      // ===== 第二遍：智能重新分配 others 中的内容到对应模块 =====
+      // 重要原则：如果原简历已有明确分区（即 other 之外的模块已有内容），
+      // 则 others 中的内容大概率是被遗漏的行，但仍需谨慎分配，避免跨模块污染
+      const hasExplicitSections = (
+        sections.personal.length > 0 || sections.education.length > 0 ||
+        sections.internship.length > 0 || sections.projects.length > 0 ||
+        sections.skills.length > 0 || sections.campus.length > 0 ||
+        sections.awards.length > 0 || sections.selfEval.length > 0
+      );
+
+      if (sections.others.length > 0) {
+        const redistributed = []; // 存放重新分配后的 others
+        const toEducation = [], toInternship = [], toProjects = [], toCampus = [],
+              toAwards = [], toSkills = [], toSelfEval = [], toPersonal = [];
+
+        for (const line of sections.others) {
+          const clean = line.trim();
+          if (!clean) continue;
+
+          // 1. 教育背景特征：学校名 + 时间/学历/专业
+          if (/大学|学院|University|College|Institute/i.test(clean) &&
+              (/\d{4}/.test(clean) || /本科|硕士|博士|学士|研究生|大专|大[一二三四五]|在读|入学|毕业/.test(clean)) &&
+              !/(?:公司|集团|科技|有限|实习|岗位|入职)/.test(clean)) {
+            toEducation.push(line); continue;
+          }
+          if (/^(?:时间|学校|学历|专业|GPA|绩点|年级)[：:\s]/.test(clean)) {
+            toEducation.push(line); continue;
+          }
+
+          // 2. 实习/工作经历特征（增强版 - 多维度判断）
+          // 2a. 组织实体 + 时间/角色（保留原规则，扩展关键词）
+          const hasOrgKeyword = /(?:公司|集团|科技|有限|银行|证券|事务所|咨询|设计|媒体|教育|医院|政府|研究院|中心|实验室|工作室|团队|部门|事业部|所|局|处|室|园)/.test(clean);
+          const hasRoleKeyword = /(?:工程师|经理|专员|助理|实习生|主管|总监|负责人|分析师|设计师|运营|开发|测试|产品|市场|销售|财务|人力|行政|编辑|记者|策划|顾问|培训师|讲师|研究员|导员|教练|经纪人|代表|秘书|文员|程序员|架构|算法|数据|前端|后端|客户端|运维|安全)/.test(clean);
+          const hasTimeKeyword = /\d{4}[年.\-/\s]*(?:\d{1,2})?/.test(clean) || /至今|现在|今|Present|Now/i.test(clean);
+
+          // 2b. 岗位名称 + 时间组合
+          if (hasRoleKeyword && hasTimeKeyword && clean.length > 5 && clean.length < 100) {
+            toInternship.push(line); continue;
+          }
+          // 2c. 组织名 + 岗位名（不需要时间）
+          if (hasOrgKeyword && hasRoleKeyword && clean.length > 6 && clean.length < 80) {
+            toInternship.push(line); continue;
+          }
+          // 2d. 组织名 + 时间范围
+          if (hasOrgKeyword && hasTimeKeyword && clean.length > 6 && clean.length < 80) {
+            toInternship.push(line); continue;
+          }
+          // 2e. 常见实习描述模式：动词开头 + 技术/工具 + 成果
+          if (/(?:负责|参与|协助|主导|独立|配合|推动|完成|实现|开发|设计|搭建|优化|使用|运用|通过|基于|利用|针对).{3,}(?:提升|提高|降低|增加|减少|优化|改善|完成|实现|达到|获得|取得|增长|降低|转化|留存)/.test(clean) &&
+              !/课程|考试|成绩|GPA|绩点|专业|学院|大学|毕业/.test(clean) &&
+              /(?:数据|用户|产品|项目|系统|功能|需求|方案|报告|文档|代码|测试|上线|发布|运营|推广|设计|开发)/.test(clean) &&
+              clean.length > 15 && clean.length < 120) {
+            toInternship.push(line); continue;
+          }
+
+          // 3. 项目经历特征（增强版 - 多维度判断）
+          // 3a. 明确项目标识词
+          const hasProjectLabel = /(?:项目|Project|课题|大作业|课程设计|毕设|毕业设计|竞赛作品|比赛作品)/i.test(clean);
+          const hasTechAction = /(?:开发|设计|实现|搭建|构建|优化|重构|完成|交付|上线|部署|发布|维护|测试|调试)/.test(clean);
+          const hasTechTool = /(?:Python|Java|JavaScript|React|Vue|Node|Docker|MySQL|Redis|Git|Linux|Spring|Django|Flask|TensorFlow|PyTorch|HTML|CSS|SQL|API|SDK|MQ|Kafka|Mongo|Elasticsearch|Nginx|Tomcat|K8s|AWS|Azure|AI|ML|DL|NLP|CV|Web|App|小程序|H5|微服务|分布式|数据库|缓存|队列)/i.test(clean);
+
+          // 3b. 项目名 + 动作
+          if (hasProjectLabel && hasTechAction && clean.length > 8 && clean.length < 120) {
+            toProjects.push(line); continue;
+          }
+          // 3c. 项目名 + 技术栈
+          if (hasProjectLabel && hasTechTool && clean.length > 8 && clean.length < 100) {
+            toProjects.push(line); continue;
+          }
+          // 3d. 技术动作 + 技术工具（无明确项目标签但内容像项目描述）
+          if (hasTechAction && hasTechTool && clean.length > 15 && clean.length < 150 &&
+              !hasOrgKeyword && !hasRoleKeyword &&
+              !/公司|集团/.test(clean)) {
+            toProjects.push(line); continue;
+          }
+          // 3e. 基于/使用 + 技术 + 实现/完成
+          if (/(?:基于|使用|运用|利用|采用|通过).{2,20}(?:技术|框架|工具|算法|模型|方案|方法).{2,20}(?:实现|完成|开发|搭建|构建|设计)/.test(clean) &&
+              clean.length > 15) {
+            toProjects.push(line); continue;
+          }
+
+          // 4. 校园经历特征：学生会/社团/志愿者 + 角色/时间
+          if (/(?:学生会|社团|协会|团委|党支部|志愿者|辩论队|创业团队|俱乐部|心理委员|班长|团支书|学习委员|生活委员|文体委员|宣传委员|组织委员|干事|部长|主席|副主席|副部长|社长|副社长|队长|副队长|会长|副会长|组长|副组长|部员|成员|主席团)/.test(clean) &&
+              clean.length > 4 && clean.length < 80) {
+            toCampus.push(line); continue;
+          }
+
+          // 5. 荣誉奖项特征：奖/学金/荣誉/优秀/三好/竞赛/比赛/称号/证书
+          if (/(?:奖(?:学金)?|荣誉|优秀|三好|标兵|竞赛|比赛|大赛|称号|CET-?[46]|四级|六级|雅思|托福|普通话|计算机.*级|会计|证券|基金|CPA|CFA|FRM|PMP|教师资格|司法|驾驶证)/.test(clean) &&
+              clean.length > 2 && clean.length < 60 &&
+              !/(?:讲师|讲师资格|技能|工具|软件|系统|开发|编程|设计|运营|管理|分析)/.test(clean)) {
+            toAwards.push(line); continue;
+          }
+
+          // 6. 技能证书特征：含已知技能关键词或技能分隔符
+          // 注意：此规则仅在 others 中且没有明确技能分区时才生效
+          if (!sections.skills || sections.skills.length === 0) {
+            // 6a. 已知技术技能关键词（更精确的匹配）
+            if (/(?:\b|^)(?:Python|Java(?:Script)?|TypeScript|C\+\+|C#|Go|Rust|PHP|Ruby|Swift|Kotlin|Scala|R\b|MATLAB)(?:\b|$)/i.test(clean) ||
+                /(?:\b|^)(?:SQL|MySQL|PostgreSQL|MongoDB|Redis|Oracle|SQLite)(?:\b|$)/i.test(clean) ||
+                /(?:\b|^)(?:React|Vue|Angular|Node\.js|Express|Django|Flask|Spring|MyBatis)(?:\b|$)/i.test(clean) ||
+                /(?:\b|^)(?:Docker|Kubernetes|Jenkins|Git|Linux|AWS|Azure|Nginx)(?:\b|$)/i.test(clean) ||
+                /(?:\b|^)(?:HTML5?|CSS3?|Sass|Webpack|Vite|ES6\+?)(?:\b|$)/i.test(clean) ||
+                /(?:\b|^)(?:Excel|PowerPoint|Word|Tableau|Power\s*BI|SPSS|Figma|Sketch|Photoshop|CAD|Axure)(?:\b|$)/i.test(clean)) {
+              toSkills.push(line); continue;
+            }
+            // 6b. 短行纯技术栈（数字技术栈密集行）
+            if (clean.length >= 5 && clean.length < 60 &&
+                /^[A-Za-z+#.\-\s、，,·/()]+$/.test(clean) &&
+                /[A-Za-z]{3,}/.test(clean) && // 至少包含一个3字母以上的英文词
+                !/^1[3-9]\d{9}$/.test(clean) &&
+                !/^[\w.\-+]+@[\w.\-]+\.\w+$/.test(clean) &&
+                !/^(?:and|the|for|with|from|that|this|have|been|will|would|could|should|about)$/i.test(clean)) {
+              toSkills.push(line); continue;
+            }
+          }
+
+          // 7. 自我评价特征：评价类/总结类词汇
+          if (/(?:自我评价|个人评价|自我介绍|个人总结|关于我|个人优势|核心竞争力|本人|我是一个|具备.{2,8}能力).{2,}/.test(clean)) {
+            toSelfEval.push(line); continue;
+          }
+
+          // 8. 个人信息特征
+          if (isPersonalContent(clean)) {
+            toPersonal.push(line); continue;
+          }
+
+          // 默认保留在 others
+          redistributed.push(line);
+        }
+
+        // ===== 合并到对应模块 =====
+        if (toEducation.length > 0) sections.education = [...sections.education, ...toEducation];
+        if (toInternship.length > 0) sections.internship = [...sections.internship, ...toInternship];
+        if (toProjects.length > 0) sections.projects = [...sections.projects, ...toProjects];
+        if (toCampus.length > 0) sections.campus = [...sections.campus, ...toCampus];
+        if (toAwards.length > 0) sections.awards = [...sections.awards, ...toAwards];
+        if (toSkills.length > 0) sections.skills = [...sections.skills, ...toSkills];
+        if (toSelfEval.length > 0) sections.selfEval = [...sections.selfEval, ...toSelfEval];
+        if (toPersonal.length > 0) sections.personal = [...sections.personal, ...toPersonal];
+        sections.others = redistributed;
+      }
+
+      // ===== 第三遍：如果 education 仍为空，从 others 中智能提取 =====
+      if (sections.education.length === 0) {
+        const eduLines = [];
+        const remaining = [];
+        for (const line of sections.others) {
+          if (/大学|学院|University|College/.test(line) &&
+              (/\d{4}/.test(line) || /本科|硕士|博士|学士|研究生|大专/.test(line))) {
+            eduLines.push(line);
+          } else {
+            remaining.push(line);
+          }
+        }
+        if (eduLines.length > 0) {
+          sections.education = eduLines;
+          sections.others = remaining;
+        }
+      }
+
+      // ===== 第四遍（低保扫描）：如果 internship/projects 仍为空，从 others 做宽松匹配 =====
+      if (sections.others.length > 0 &&
+          (sections.internship.length === 0 || sections.projects.length === 0)) {
+        const stillOthers = [];
+        const lateInternship = [];
+        const lateProjects = [];
+
+        for (const line of sections.others) {
+          const clean = line.trim();
+          if (!clean || clean.length < 8) { stillOthers.push(line); continue; }
+
+          // 判断是否为经历类描述（无论实习还是项目）
+          // 特征：包含动词 + 成果词，且长度适中（描述性内容）
+          const isExperienceDesc = (
+            /(?:负责|参与|协助|主导|独立|推动|完成|实现|优化|提升|降低|搭建|构建|开发|设计|上线|发布|交付|维护|重构|迭代|改进|改善|达成|突破)/.test(clean) &&
+            /(?:数据|用户|产品|需求|方案|功能|系统|项目|业务|效果|指标|转化|增长|留存|活跃|流量|营收|效率|质量|满意度|体验)/.test(clean) &&
+            clean.length > 12 && clean.length < 150 &&
+            !/奖学金|荣誉|获奖|三好|课程|考试|成绩|GPA|绩点|毕业|学位|大学|学院|学生会|社团|班级/.test(clean)
+          );
+
+          // 判断是否偏项目经历（技术工具/框架关键词多）
+          const isProjectLike = /(?:Python|Java(?:Script)?|TypeScript|React|Vue|Node|Docker|MySQL|Redis|Git|Spring|Django|Flask|TensorFlow|PyTorch|HTML|CSS|SQL|API|SDK|Kafka|Mongo|Nginx|K8s|AWS|微服务|数据库|缓存|队列|机器学习|深度学习|算法|模型|数据集|训练|推理|部署|接口|后端|前端|客户端|服务端|全栈|架构)/i.test(clean);
+
+          if (isExperienceDesc) {
+            if (isProjectLike) {
+              lateProjects.push(line);
+            } else {
+              // 如果已有实习内容，放实习；否则看是否偏组织/工作性质
+              if (sections.internship.length > 0) {
+                lateInternship.push(line);
+              } else if (/公司|部门|团队|组内|业务方|客户|甲方|乙方|老板|领导|同事|跨部门|周报|月报|KPI|OKR|绩效|考核/.test(clean)) {
+                lateInternship.push(line);
+              } else {
+                // 不确定归属，默认放实习（更通用）
+                lateInternship.push(line);
+              }
+            }
+          } else {
+            stillOthers.push(line);
+          }
+        }
+
+        if (lateInternship.length > 0) {
+          sections.internship = [...sections.internship, ...lateInternship];
+        }
+        if (lateProjects.length > 0) {
+          sections.projects = [...sections.projects, ...lateProjects];
+        }
+        sections.others = stillOthers;
+      }
+
+      return sections;
+    }
+
+    // ==================== 个人信息提取（增强版） ====================
+    function extractPersonalInfo(text, sections) {
+      const info = {
+        name: '', phone: '', email: '', wechat: '',
+        city: '', age: '', gender: '', birthday: '',
+        jobIntent: '', // 求职意向
+      };
+
+      // 优先从 sections.personal 提取
+      const personalText = (sections && sections.personal && sections.personal.length > 0)
+        ? sections.personal.join('\n')
+        : text;
+
+      const lines = personalText.split('\n');
+
+      for (const line of lines) {
+        const clean = line.trim();
+
+        // 姓名
+        if (!info.name) {
+          const nameMatch = clean.match(/(?:姓名|名字)[：:\s]*([\u4e00-\u9fa5·]{2,6})/);
+          if (nameMatch) info.name = nameMatch[1];
+        }
+        // 电话
+        if (!info.phone) {
+          const phoneMatch = clean.match(/(?:电话|手机|联系方式|Tel|Phone|Mobile)[：:\s]*(\+?[\d\-\s]{8,18})/i);
+          if (phoneMatch) info.phone = phoneMatch[1].replace(/\s/g, '');
+          else {
+            const purePhone = clean.match(/^(1[3-9]\d{9})$/);
+            if (purePhone) info.phone = purePhone[1];
+          }
+        }
+        // 邮箱
+        if (!info.email) {
+          const emailMatch = clean.match(/(?:邮箱|Email|E-mail|邮件)[：:\s]*([\w.\-+]+@[\w.\-]+\.\w+)/i);
+          if (emailMatch) info.email = emailMatch[1];
+          else {
+            const pureEmail = clean.match(/^([\w.\-+]+@[\w.\-]+\.\w+)$/);
+            if (pureEmail) info.email = pureEmail[1];
+          }
+        }
+        // 微信
+        if (!info.wechat) {
+          const wechatMatch = clean.match(/(?:微信|WeChat|微信号)[：:\s]*([a-zA-Z][\w\-]{5,19})/i);
+          if (wechatMatch) info.wechat = wechatMatch[1];
+        }
+        // 城市
+        if (!info.city) {
+          const cityMatch = clean.match(/(?:现居|所在地|居住地|城市|地址|户口)[：:\s]*([\u4e00-\u9fa5]{2,10}[市]?)/);
+          if (cityMatch) info.city = cityMatch[1];
+        }
+        // 年龄
+        if (!info.age) {
+          const ageMatch = clean.match(/(?:年龄)[：:\s]*(\d{1,2})/);
+          if (ageMatch) info.age = ageMatch[1];
+        }
+        // 性别
+        if (!info.gender) {
+          const genderMatch = clean.match(/(?:性别)[：:\s]*([男女])/);
+          if (genderMatch) info.gender = genderMatch[1];
+        }
+        // 出生日期
+        if (!info.birthday) {
+          const birthMatch = clean.match(/(?:出生|生日)[：:\s]*(\d{4}[年.\-/]\d{1,2}[月.\-/]?\d{0,2}?)/);
+          if (birthMatch) info.birthday = birthMatch[1];
+        }
+      }
+
+      // 如果没通过标签提取到姓名，尝试从顶部行提取（第一行2-4字中文）
+      if (!info.name) {
+        for (const line of lines) {
+          const clean = line.trim();
+          if (/^[\u4e00-\u9fa5·]{2,4}$/.test(clean) &&
+              !/大学|学院|公司|集团|项目|经历|技能|证书|评价|教育|实习/.test(clean)) {
+            info.name = clean;
+            break;
+          }
+        }
+      }
+
+      // 提取求职意向
+      const jobIntentText = (sections && sections.jobIntent && sections.jobIntent.length > 0)
+        ? sections.jobIntent.join(' ')
+        : '';
+      if (jobIntentText) {
+        info.jobIntent = jobIntentText.replace(/^求职意向[：:\s]*/, '').trim();
+      }
+
+      return info;
+    }
+
+    // ==================== 教育背景解析（增强版） ====================
+    function extractEducationList(text, sections) {
+      const educationEntries = [];
+      let eduText = '';
+      if (sections && sections.education && sections.education.length > 0) {
+        eduText = sections.education.join('\n');
+      } else {
+        eduText = text;
+      }
+
+      const lines = eduText.split('\n').filter(l => l.trim());
+      const degreeKeywords = ['博士', '硕士', '研究生', '本科', '学士', '大专', '专科', 'MBA', 'EMBA', 'Ph.D', 'PhD', 'Master', 'Bachelor'];
+      const schoolKeywords = ['大学', '学院', 'University', 'College', 'Institute'];
+
+      // 按行解析，每行检测 学校+学位+时间 组合
+      const candidates = [];
+      for (let i = 0; i < lines.length; i++) {
+        const line = lines[i].trim();
+        if (line.length < 4) continue;
+
+        const hasSchool = schoolKeywords.some(k => line.includes(k));
+        const hasDegree = degreeKeywords.some(k => line.includes(k));
+        const hasYear = /\d{4}/.test(line);
+
+        if (hasSchool && (hasDegree || hasYear)) {
+          // 收集相邻行作为补充信息（如 GPA、主修课程等）
+          let context = line;
+          for (let j = i + 1; j < Math.min(i + 4, lines.length); j++) {
+            const nextLine = lines[j].trim();
+            if (isSectionHeader(nextLine)) break;
+            if (schoolKeywords.some(k => nextLine.includes(k)) && degreeKeywords.some(k => nextLine.includes(k))) break;
+            context += ' ' + nextLine;
+          }
+          candidates.push(parseSingleEducationLine(context));
+        }
+      }
+
+      // 去重
+      const seen = new Set();
+      for (const entry of candidates) {
+        if (!entry.school && !entry.degree) continue;
+        const key = `${entry.school}|${entry.degree}|${entry.major}`;
+        if (!seen.has(key)) {
+          seen.add(key);
+          educationEntries.push(entry);
+        }
+      }
+
+      return educationEntries;
+    }
+
+    function parseSingleEducationLine(line) {
+      const result = { school: '', degree: '', major: '', time: '', gpa: '' };
+
+      // 学校
+      const schoolMatch = line.match(/([\u4e00-\u9fa5]{2,20}(?:大学|学院|研究所)|University\s*of\s*[a-zA-Z]+|[A-Z][a-z]+\sUniversity)/);
+      if (schoolMatch) result.school = schoolMatch[1];
+
+      // 学位
+      const degreeMatch = line.match(/(博士研究生|硕士研究生|博士|硕士|研究生|本科|学士|大专|专科|MBA|EMBA|Ph\.?D|Master|Bachelor)/);
+      if (degreeMatch) {
+        const d = degreeMatch[1];
+        if (/博士/.test(d)) result.degree = '博士';
+        else if (/硕士|研究生|Master/.test(d)) result.degree = '硕士';
+        else if (/本科|学士|Bachelor/.test(d)) result.degree = '本科';
+        else if (/大专|专科/.test(d)) result.degree = '大专';
+        else result.degree = d;
+      }
+
+      // 专业（多种格式）
+      const majorMatch = line.match(/(?:专业|主修|所学专业|学院)[：:\s]*([\u4e00-\u9fa5a-zA-Z+&]{2,25})/) ||
+                         line.match(/(?:学院[：:\s]*)([\u4e00-\u9fa5a-zA-Z+&]{2,15})(?:专业)?/);
+      if (majorMatch) result.major = majorMatch[1];
+
+      // 时间范围
+      const timeMatch = line.match(/(\d{4}[年.\-/\s]*(?:\d{1,2})?[月]?\s*[-–—至到~]\s*\d{4}[年.\-/\s]*(?:\d{1,2})?[月]?|\d{4}[年.\-/\s]*(?:\d{1,2})?[月]?\s*[-–—至到~]\s*(?:至今|现在|Now|Present))/);
+      if (timeMatch) result.time = timeMatch[0];
+
+      // GPA/成绩
+      const gpaMatch = line.match(/(?:GPA|绩点|平均分|均分)[：:\s]*([\d.]+(?:\/[\d.]+)?)/i);
+      if (gpaMatch) result.gpa = gpaMatch[1];
+
+      // 排名
+      const rankMatch = line.match(/(?:排名)[：:\s]*(?:前?(\d+)%?|(\d+)\/(\d+))/);
+      if (rankMatch && !result.gpa) {
+        result.gpa = rankMatch[0].replace(/排名[：:\s]*/, '');
+      }
+
+      return result;
+    }
+
+    // ==================== 实习/工作经历子结构解析（增强版） ====================
+    // 提取每条实习经历的结构：公司名、岗位、时间、描述
+    // 支持多种格式：标准公司+岗位+时间、纯描述型、无标题型
+    function extractInternshipList(sections) {
+      const internships = [];
+      if (!sections || !sections.internship || sections.internship.length === 0) return internships;
+
+      const lines = sections.internship;
+      let current = null;
+
+      // 先检测整个 section 是否有明显的公司头行
+      const hasAnyCompanyHeader = lines.some(l => /公司|集团|科技|有限|银行|证券|事务所|研究院/.test(l));
+      const hasAnyTimeHeader = lines.some(l => /\d{4}[年.\-/\s]*(?:\d{1,2})?[月]?\s*[-–—至到~]\s*\d{4}/.test(l));
+      const hasExplicitHeaders = hasAnyCompanyHeader || hasAnyTimeHeader;
+
+      for (let i = 0; i < lines.length; i++) {
+        const clean = lines[i].trim();
+        if (!clean) continue;
+
+        // 检测新公司/岗位行（包含公司名或时间范围或明确岗位）
+        const hasCompany = /(?:公司|集团|科技|有限|银行|证券|事务所|咨询|设计|媒体|教育|医院|政府|研究院|部门|事业部|中心|实验室|工作室|团队)/i.test(clean);
+        const hasTimeRange = /\d{4}[年.\-/\s]*(?:\d{1,2})?[月]?\s*[-–—至到~]\s*\d{4}/.test(clean) ||
+                             /\d{4}[年.\-/\s]*(?:\d{1,2})?[月]?\s*[-–—至到~]\s*(?:至今|现在|今|Present)/.test(clean);
+        const isJobTitle = /(?:工程师|经理|专员|助理|实习生|主管|总监|负责人|分析师|设计师|运营|开发|测试|产品|市场|销售|财务|人力|行政|编辑|记者|策划|顾问|程序员|架构师|研究员|导员|教练|经纪人|代表|秘书|文员|实习)/i.test(clean);
+
+        // 判断是否为新的经历条目头
+        const isNewHeader = (
+          (hasCompany || hasTimeRange || isJobTitle) &&
+          clean.length > 4 && clean.length < 100 &&
+          !clean.startsWith('•') && !clean.startsWith('-') && !clean.startsWith('▸') &&
+          // 排除明显的技能行或纯时间行
+          !/^(?:Python|Java|React|Vue|Docker|MySQL|Git|Linux)/i.test(clean)
+        );
+
+        if (isNewHeader && (
+          !current || // 第一个条目
+          (hasCompany && hasTimeRange) || // 公司+时间 = 明确新条目
+          (hasCompany && isJobTitle) || // 公司+岗位 = 明确新条目
+          (hasTimeRange && isJobTitle) || // 时间+岗位 = 明确新条目
+          (hasCompany && hasAnyCompanyHeader) || // 有多家公司则区分
+          (hasTimeRange && hasAnyTimeHeader) // 有多个时间段则区分
+        )) {
+          // 保存上一个
+          if (current && (current.company || current.description.length > 0)) {
+            internships.push(current);
+          }
+          // 开始新条目
+          current = { company: '', position: '', time: '', description: [] };
+
+          // 提取公司名（扩展匹配）
+          const companyMatch = clean.match(/([\u4e00-\u9fa5a-zA-Z]{2,30}(?:公司|集团|科技|有限|银行|证券|事务所|咨询事务所|设计院|媒体|教育|医院|政府|研究院|部门|事业部|中心|实验室|工作室|团队))/);
+          if (companyMatch) current.company = companyMatch[1];
+          if (!current.company) {
+            // 尝试匹配更宽泛的组织名（不含后缀但有时间/角色的行，提取前半部分作为公司名）
+            const orgPart = clean.match(/^([\u4e00-\u9fa5a-zA-Z·]{2,30})(?:\s*[|\-–—·]\s*|\s{2,})/);
+            if (orgPart && hasTimeRange) current.company = orgPart[1];
+          }
+
+          // 提取时间
+          const timeMatch = clean.match(/(\d{4}[年.\-/\s]*(?:\d{1,2})?[月]?\s*[-–—至到~]\s*\d{4}[年.\-/\s]*(?:\d{1,2})?[月]?|\d{4}[年.\-/\s]*(?:\d{1,2})?[月]?\s*[-–—至到~]\s*(?:至今|现在|今))/);
+          if (timeMatch) current.time = timeMatch[0];
+
+          // 提取岗位名（扩展匹配）
+          const posMatch = clean.match(/([\u4e00-\u9fa5a-zA-Z+]{2,25}(?:工程师|经理|专员|助理|实习生|主管|总监|负责人|分析师|设计师|运营|开发|测试|顾问|程序员|架构师|研究员|导员|教练|经纪人|代表|秘书|文员|实习))/);
+          if (posMatch) current.position = posMatch[1];
+
+          continue;
+        }
+
+        // 描述行
+        if (current) {
+          const desc = clean.replace(/^[•\-\*\d.\s、▶▸]+/, '').trim();
+          if (desc.length > 3 && !isSectionHeader(desc)) {
+            current.description.push(desc);
+          }
+        }
+      }
+
+      // 保存最后一个
+      if (current && (current.company || current.description.length > 0)) {
+        internships.push(current);
+      }
+
+      // ===== 兜底：如果完全没有识别出条目，但有内容，创建一个综合条目 =====
+      if (internships.length === 0 && lines.length > 0) {
+        const descLines = [];
+        for (const line of lines) {
+          const clean = line.trim();
+          if (clean && clean.length > 3 && !isSectionHeader(clean)) {
+            descLines.push(clean.replace(/^[•\-\*\d.\s、▶▸]+/, ''));
+          }
+        }
+        if (descLines.length > 0) {
+          // 尝试从第一行提取时间信息
+          const firstLine = descLines[0] || '';
+          const timeMatch = firstLine.match(/(\d{4}[年.\-/\s]*(?:\d{1,2})?[月]?\s*[-–—至到~]\s*\d{4}[年.\-/\s]*(?:\d{1,2})?[月]?|\d{4}[年.\-/\s]*(?:\d{1,2})?[月]?\s*[-–—至到~]\s*(?:至今|现在|今))/);
+          internships.push({
+            company: '实习经历',
+            position: '',
+            time: timeMatch ? timeMatch[0] : '',
+            description: descLines,
+          });
+        }
+      }
+
+      return internships;
+    }
+
+    // ==================== 项目经历子结构解析（增强版） ====================
+    function extractProjectList(sections) {
+      const projects = [];
+      if (!sections || !sections.projects || sections.projects.length === 0) return projects;
+
+      const lines = sections.projects;
+      let current = null;
+
+      for (let i = 0; i < lines.length; i++) {
+        const clean = lines[i].trim();
+        if (!clean) continue;
+
+        // 检测新项目行（扩展判断）
+        const hasTime = /\d{4}[年.\-/\s]*(?:\d{1,2})?[月]?\s*[-–—至到~]/.test(clean);
+        const isProjectTitle = /(?:项目|Project|课题|系统|平台|应用|App\b|APP|网站|小程序|工具|产品|模型|算法|课程设计|毕业设计|大作业|竞赛作品|demo|Demo)/i.test(clean);
+        const isTechnicalTitle = /^(?:基于|实现|利用|使用|采用).{2,20}(?:的)/.test(clean);
+        // 技术栈关键词密度高 = 可能是项目描述行
+        const techDensity = (clean.match(/(?:Python|Java|React|Vue|Node|Docker|MySQL|Redis|Git|Spring|Django|AI|ML|SQL|API|HTML|CSS|框架|数据库|接口|部署|性能|架构|优化|重构|设计模式)/gi) || []).length;
+
+        const isNewEntry = (
+          (hasTime || isProjectTitle || isTechnicalTitle) &&
+          clean.length > 4 && clean.length < 120 &&
+          !clean.startsWith('•') && !clean.startsWith('-') && !clean.startsWith('▸')
+        );
+
+        if (isNewEntry) {
+          if (current && (current.name || current.description.length > 0)) {
+            projects.push(current);
+          }
+          current = { name: '', role: '', time: '', description: [] };
+
+          // 提取项目名（扩展模式）
+          const namePatterns = [
+            /([\u4e00-\u9fa5a-zA-Z+#.\-]{3,50}(?:项目|系统|平台|应用|App|APP|网站|小程序|工具|模型|课题|设计))/,
+            /^([\u4e00-\u9fa5a-zA-Z+#.\-]{3,40})(?:\s*[|\-–—·]\s*|\s{2,})/,
+          ];
+          for (const pat of namePatterns) {
+            const m = clean.match(pat);
+            if (m) { current.name = m[1]; break; }
+          }
+          if (!current.name) {
+            current.name = clean.substring(0, Math.min(60, clean.length));
+          }
+
+          // 提取时间
+          const timeMatch = clean.match(/(\d{4}[年.\-/\s]*(?:\d{1,2})?[月]?\s*[-–—至到~]\s*\d{4}[年.\-/\s]*(?:\d{1,2})?[月]?|\d{4}[年.\-/\s]*(?:\d{1,2})?[月]?\s*[-–—至到~]\s*(?:至今|现在))/);
+          if (timeMatch) current.time = timeMatch[0];
+
+          // 提取角色
+          const roleMatch = clean.match(/(?:角色|负责|担任|岗位)[：:\s]*([\u4e00-\u9fa5a-zA-Z]{2,15})/);
+          if (roleMatch) current.role = roleMatch[1];
+
+          continue;
+        }
+
+        if (current) {
+          const desc = clean.replace(/^[•\-\*\d.\s、▶▸]+/, '').trim();
+          if (desc.length > 3 && !isSectionHeader(desc)) {
+            current.description.push(desc);
+          }
+        }
+      }
+
+      if (current && (current.name || current.description.length > 0)) {
+        projects.push(current);
+      }
+
+      // ===== 兜底：如果完全没有识别出条目但有内容，创建一个综合条目 =====
+      if (projects.length === 0 && lines.length > 0) {
+        const descLines = [];
+        let projectName = '';
+        for (const line of lines) {
+          const clean = line.trim();
+          if (!clean || clean.length < 3 || isSectionHeader(clean)) continue;
+          const stripped = clean.replace(/^[•\-\*\d.\s、▶▸]+/, '');
+          if (!projectName) {
+            // 尝试从第一行提取项目名
+            const nameMatch = stripped.match(/([\u4e00-\u9fa5a-zA-Z+#]{3,30}(?:项目|系统|平台|应用|网站|小程序|工具|课题))/);
+            projectName = nameMatch ? nameMatch[1] : stripped.substring(0, Math.min(40, stripped.length));
+            continue;
+          }
+          descLines.push(stripped);
+        }
+        if (projectName || descLines.length > 0) {
+          projects.push({
+            name: projectName || '项目经历',
+            role: '',
+            time: '',
+            description: descLines,
+          });
+        }
+      }
+
+      return projects;
+    }
+
+    // ==================== 校园经历子结构解析 ====================
+    function extractCampusList(sections) {
+      const campus = [];
+      if (!sections || !sections.campus || sections.campus.length === 0) return campus;
+
+      const lines = sections.campus;
+      let current = null;
+
+      for (const line of lines) {
+        const clean = line.trim();
+        if (!clean) continue;
+
+        const hasTime = /\d{4}[年.\-/\s]*\d{1,2}?[月]?\s*[-–—至到~]/.test(clean);
+        const isOrgName = /学生会|社团|协会|团委|党支部|志愿者|辩论|创业|俱乐部|团队|组织|部门/i.test(clean);
+
+        const isNewEntry = (hasTime || isOrgName) &&
+                           clean.length > 3 && clean.length < 80 &&
+                           !clean.startsWith('•') && !clean.startsWith('-');
+
+        if (isNewEntry) {
+          if (current && (current.org || current.description.length > 0)) {
+            campus.push(current);
+          }
+          current = { org: '', role: '', time: '', description: [] };
+          current.org = clean.substring(0, Math.min(50, clean.length));
+
+          const timeMatch = clean.match(/(\d{4}[年.\-/\s]*(?:\d{1,2})?[月]?\s*[-–—至到~]\s*\d{4}[年.\-/\s]*(?:\d{1,2})?[月]?|\d{4}[年.\-/\s]*(?:\d{1,2})?[月]?\s*[-–—至到~]\s*(?:至今|现在))/);
+          if (timeMatch) current.time = timeMatch[0];
+
+          continue;
+        }
+
+        if (current) {
+          const desc = clean.replace(/^[•\-\*\d.\s、▶▸]+/, '').trim();
+          if (desc.length > 3 && !isSectionHeader(desc)) {
+            current.description.push(desc);
+          }
+        }
+      }
+
+      if (current && (current.org || current.description.length > 0)) {
+        campus.push(current);
+      }
+
+      return campus;
+    }
+
+    // 从简历技能区提取技能列表（增强版 - 严格黑名单过滤）
+    function extractSkillsList(text) {
+      const skillSet = new Set();
+      const knownSkills = [
+        'Python', 'Java', 'JavaScript', 'C++', 'C#', 'Go', 'Rust', 'TypeScript', 'R', 'MATLAB', 'Swift', 'Kotlin', 'PHP', 'Ruby', 'Scala',
+        'SQL', 'MySQL', 'PostgreSQL', 'MongoDB', 'Redis', 'Oracle',
+        'React', 'Vue', 'Angular', 'Node.js', 'Express', 'Django', 'Flask', 'Spring', 'Spring Boot', 'MyBatis', 'Hibernate',
+        'TensorFlow', 'PyTorch', 'Keras', 'Scikit-learn', 'Pandas', 'NumPy', 'OpenCV', 'NLP', '机器学习', '深度学习', '数据挖掘',
+        'Docker', 'Kubernetes', 'Jenkins', 'Git', 'Linux', 'AWS', 'Azure', 'Nginx', 'CI/CD',
+        'HTML', 'CSS', 'Sass', 'Webpack', 'Vite', 'Babel', 'ES6',
+        'Excel', 'Tableau', 'Power BI', 'SPSS', 'SAS',
+        'Figma', 'Sketch', 'Photoshop', 'Illustrator', 'Premiere', 'After Effects', 'Axure',
+        '项目管理', '数据分析', '用户研究', '市场调研', '竞品分析', 'A/B测试', 'SEO', 'SEM',
+        '财务分析', '投资分析', '风险管理', '合规', '审计',
+        '英语', '日语', '韩语', '法语', '德语', '西班牙语',
+        '公文写作', '新闻写作', '文案策划', '新媒体运营', '短视频', '直播',
+        '沟通协调', '团队管理', '领导力', '演讲', '谈判', '客户管理',
+      ];
+      for (const skill of knownSkills) {
+        if (text.toLowerCase().includes(skill.toLowerCase())) {
+          skillSet.add(skill);
+        }
+      }
+      // 也检查逗号、顿号、空格分隔的技能
+      const skillLines = text.split(/[,，、；;\n]+/);
+      // 黑名单：明显不是技能的内容（专业名、学历、职位头衔、组织名称、个人信息等）
+      const isNotSkill = (s) => {
+        const t = s.trim().replace(/\s+/g, ''); // 去除所有空白以处理"产业经济学 （ 硕士 ）"等情况
+        if (t.length < 3 || t.length > 20) return true;
+        // 纯数字
+        if (/^\d+$/.test(t)) return true;
+        if (/^[\d\s\-()+]{5,}$/.test(t)) return true;
+        if (/^1[3-9]\d{9}$/.test(t)) return true;
+        if (/^[\w.\-+]+@[\w.\-]+\.\w+$/.test(t)) return true;
+        // 纯英文大写缩写太短的
+        if (/^[A-Z]{1,2}$/.test(t)) return true;
+        // 纯标点/空白
+        if (/^[\s，,。！？、；：""''（）()]+$/.test(t)) return true;
+        // 纯日期
+        if (/^\d{4}[年.\-/]?\d{1,2}?[月]?$/.test(t)) return true;
+        if (/^\d{4}[年.\-/]\d{1,2}[月.\-/]\d{1,2}[日]?$/.test(t)) return true;
+
+        // ===== 学历/学位（含各种括号变体）=====
+        if (/^(?:本科|学士|硕士|研究生|博士|大专|专科|MBA|EMBA|高中|中专|在读|应届|GPA|绩点)$/.test(t)) return true;
+        // "产业经济学（硕士）""产业经济学(硕士)" "产业经济学 （ 硕士 ）" 等
+        if (/^[\u4e00-\u9fa5]{2,12}[（(]\s*(?:本科|硕士|博士|学士|研究生|大专)\s*[）)]$/.test(t)) return true;
+        if (/^[\u4e00-\u9fa5]{2,10}(?:本科|硕士|博士|学士|研究生|大专)$/.test(t)) return true;
+        // 含学历的复合词
+        if (/(?:硕士|博士|本科|学士|研究生|大专)(?:研究生|学历|学位|在读)?$/.test(t) && t.length < 18 && !/技能|工具|软件|语言|框架|系统|平台|方法|管理|运营|分析|设计/.test(t)) return true;
+
+        // ===== 专业名（完整匹配）=====
+        if (/^(?:经济学|金融学|会计学|计算机科学|计算机|软件工程|工商管理|市场营销|统计学|法学|英语|数学|物理学|心理学|社会学|设计学|新闻传播|电子商务|物流管理|人力资源管理|数据科学|人工智能|电子信息工程|数字媒体|广告学|汉语言文学|临床医学|建筑学|土木工程|机械工程|电气工程|通信工程|自动化|网络工程|信息安全|环境工程|化学|生物|历史学|哲学|教育学|体育|音乐|美术|产业经济学)$/.test(t)) return true;
+
+        // ===== 职位/头衔（不限在字符串末尾）=====
+        if (/(?:心理委员|班长|团支书|学习委员|生活委员|文体委员|宣传委员|组织委员|学生会主席|副主席|副部长|正部长|部长|干事|社长|副社长|队长|副队长|会长|副会长|组长|副组长|部员|社团负责人|主席团成员|书记|副书记|班主任|辅导员|获奖荣誉|荣誉奖项|奖项|荣誉|荣誉称号|获奖情况|所获荣誉|获奖经历|荣誉奖励)/.test(t)) return true;
+        if (/^[\u4e00-\u9fa5]{2,8}(?:委员|主席|部长|干事|社长|队长|会长|组长|书记)$/.test(t)) return true;
+
+        // ===== 组织名 =====
+        if (/(?:学生会|社团|协会|团委|党支部|团支部|志愿者|辩论队|创业团队|俱乐部|实验室|研究所)$/.test(t)) return true;
+
+        // ===== 个人信息标签 =====
+        if (/^(?:姓名|电话|手机|邮箱|性别|年龄|出生|籍贯|地址|政治面貌|民族|身高|体重|微信|QQ|现居|所在地|居住地|户口|婚姻|党员|团员|群众|求职意向|目标岗位|期望薪资)$/.test(t)) return true;
+
+        // ===== 学校/公司名 =====
+        if (/(?:大学|学院|公司|集团|科技|有限|银行|证券|事务所|医院)$/.test(t)) return true;
+
+        // ===== 奖学金/荣誉/奖项/竞赛（明确排除所有奖相关）=====
+        if (/奖学金|学业奖|学业金|文体优胜|学术奖|国家奖|励志奖|优干奖|三好|优秀学生|优秀干部|优秀团员|优秀党员|学习标兵|竞赛奖|比赛奖|荣誉称号/.test(t)) return true;
+        // 含"奖"字的短词但不是分析技能（排除"数据分析"等）
+        if (/奖/.test(t) && !/(?:数据分析|竞品分析|财务分析|投资分析|用户分析|需求分析|系统分析|统计分析|文本分析|定量分析|定性分析)/.test(t) && t.length < 10) return true;
+
+        // ===== GPA/成绩/排名 =====
+        if (/^(?:GPA|绩点|平均分|均分|排名|成绩)/.test(t)) return true;
+
+        // ===== 证书/考试（非技能类）=====
+        if (/^(?:CET[-\s]?[46]|大学英语[四六]级|英语[四六]级|四级|六级|雅思|托福|GRE|GMAT|普通话|计算机[一二三]级|教师资格证|驾驶证|会计证|证券资格|基金资格|司法考试|法律职业资格|CPA|CFA|FRM|PMP)$/.test(t)) return true;
+
+        // ===== 太通用的动词/形容词短词 =====
+        if (/^(?:负责|参与|协助|学习|了解|熟练掌握|精通|熟练|熟悉|掌握|使用|具备|具有|能够|独立|配合|推动)$/.test(t)) return true;
+
+        // ===== 太简短/太通用的孤词 =====
+        if (/^(?:工程|技术|管理|运营|设计|开发|测试|产品|市场|销售|财务|人力|行政|编辑|记者|策划)$/.test(t)) return true;
+
+        return false;
+      };
+      for (const s of skillLines) {
+        const trimmed = s.trim();
+        if (!isNotSkill(trimmed) && !knownSkills.includes(trimmed)) {
+          skillSet.add(trimmed);
+        }
+      }
+      return [...skillSet];
+    }
+
+    // ==================== 小红书风格简历优化核心函数 ====================
+
+    // 检查描述是否已经是高质量的结果导向描述
+    // 判断是否为高质量描述（小红书标准：强动词开头 + 有量化数据）
+    function isHighQualityDesc(text) {
+      const cleanText = text.replace(/^[•\-\*\d.\s、▶]+/, '').trim();
+      const hasStrongVerb = /^(主导|负责|策划|设计|开发|搭建|优化|实现|完成|推动|领导|管理|创建|制定|执行|协调|分析|重构|落地|达成|突破|获得|产出|交付|统筹|改进|迭代|拉新|促活|召回|转化)/.test(cleanText);
+      const hasData = /(\d+\.?\d*%|\d+倍|\d+\.?\d*万|\d+条|\d+个|\d+人|\d+次|\d+元|\d+篇|\d+名|\d+家|\d+项|\d+天|\d+月|\d+年)/.test(cleanText);
+      return hasStrongVerb && hasData && cleanText.length > 15;
+    }
+
+    // 检测是否为弱描述（流水账/空洞内容）
+    function isWeakDescription(text) {
+      const cleanText = text.replace(/^[•\-\*\d.\s、▶]+/, '').trim();
+      const weakVerbs = /^(参与|协助|帮助|配合|学习|了解|熟悉|接触)/;
+      const isTitleOnly = /^[\u4e00-\u9fa5a-zA-Z]+$/.test(cleanText) && cleanText.length < 20;
+      const tooShort = cleanText.length < 8;
+      const emptyWords = /认真负责|踏实肯干|吃苦耐劳|积极向上|乐观开朗|性格开朗|勤奋好学|努力|有责任心|有上进心|服从安排/;
+      // 纯职责描述（没有具体动作）
+      const dutyOnly = /^(负责|主要.*负责|日常.*负责).{0,15}$/;
+      return weakVerbs.test(cleanText) || isTitleOnly || tooShort || emptyWords.test(cleanText) || dutyOnly.test(cleanText);
+    }
+
+    // 小红书高赞方法论：STAR 法则优化单条经历描述
+    // 核心原则：
+    // 1. 强动词开头（主导/设计/优化，而非参与/协助）
+    // 2. 量化成果（% / 数字 / 对比）
+    // 3. 不编造数据，用【💡 建议补充】提示用户自行填写
+    // 4. 弱描述给出具体的改写方向，而非模糊建议
+    // 5. 🆕 融入 JD 关键词：标记匹配的关键词，提升 ATS 通过率
+    function enhanceWithSTAR(description, jdKeywords, allResumeText = '') {
+      const cleanDesc = description.replace(/^[•\-\*\d.\s、▶]+/, '').trim();
+      if (cleanDesc.length < 3) return '• ' + cleanDesc;
+
+      // 计算当前描述与 JD 的关键词匹配度
+      const jdKeywordList = jdKeywords || [];
+      const matchedJDKeywords = jdKeywordList.filter(kw => {
+        const kwLower = kw.toLowerCase();
+        return kwLower.length >= 2 && cleanDesc.toLowerCase().includes(kwLower);
+      });
+      const jdMatchScore = jdKeywordList.length > 0 ? matchedJDKeywords.length : 0;
+      const hasJDHighlight = jdMatchScore >= 2;
+
+      // 等级1：已经是高质量描述 → 保留原文，标注 JD 匹配情况
+      if (isHighQualityDesc(description)) {
+        if (hasJDHighlight) {
+          return `• ${cleanDesc}  🎯【JD匹配：${matchedJDKeywords.slice(0, 3).join('、')}】`;
+        }
+        return '• ' + cleanDesc;
+      }
+
+      // 等级2：纯空洞/无效内容 → 直接删除标记
+      const pureEmpty = /^(认真负责|踏实肯干|吃苦耐劳|积极向上|乐观开朗|性格开朗|勤奋好学|努力|有责任心|有上进心|服从安排|听从指挥)\s*$/;
+      if (pureEmpty.test(cleanDesc) || cleanDesc.length < 5) {
+        // 如果 JD 有相关关键词，建议替换为具体技能
+        if (jdMatchScore > 0) {
+          return `【💡 删除空洞描述，改为展示：${matchedJDKeywords.slice(0, 3).join('、')}等实操经验】`;
+        }
+        return ''; // 返回空字符串，调用方应过滤掉
+      }
+
+      // 等级3：弱描述（参与/协助开头或过短） → 给出具体改写建议并融入 JD 关键词
+      if (isWeakDescription(description) || cleanDesc.length < 10) {
+        // 尝试智能改写：将「参与XXX」→ 「负责XXX」+ 量化提示
+        let rewritten = cleanDesc
+          .replace(/^参与/, '负责')
+          .replace(/^协助/, '配合')
+          .replace(/^学习/, '掌握')
+          .replace(/^了解/, '熟悉');
+
+        // JD 关键词融入建议
+        let jdTip = '';
+        if (matchedJDKeywords.length > 0) {
+          const relevantJD = matchedJDKeywords.slice(0, 3);
+          jdTip = ` 🎯【建议融入：${relevantJD.join('、')}等JD高频词】`;
+        } else if (jdKeywordList.length > 0) {
+          // 推荐 1-2 个最相关的 JD 关键词
+          const suggestions = jdKeywordList.filter(k =>
+            /^[A-Za-z+#.]+$/.test(k) && k.length >= 2
+          ).slice(0, 2);
+          if (suggestions.length > 0) {
+            jdTip = ` 🔍【岗位要求：${suggestions.join('、')}，请确认相关经验并补充】`;
+          }
+        }
+
+        // 根据内容类型给具体建议
+        if (/活动/.test(rewritten)) {
+          return `• ${rewritten}【💡 建议量化：覆盖X人，参与率X%，产出X篇内容】${jdTip}`;
+        } else if (/项目/.test(rewritten)) {
+          return `• ${rewritten}【💡 建议量化：完成X个模块，项目周期X天，交付质量X%】${jdTip}`;
+        } else if (/数据|分析|调研/.test(rewritten)) {
+          return `• ${rewritten}【💡 建议量化：处理X条数据，产出X份报告，发现X个关键洞察】${jdTip}`;
+        } else if (/开发|编程|代码|系统/.test(rewritten)) {
+          return `• ${rewritten}【💡 建议量化：完成X个功能，代码量X行，Bug率降低X%】${jdTip}`;
+        } else if (/运营|推广|营销/.test(rewritten)) {
+          return `• ${rewritten}【💡 建议量化：粉丝增长X%，互动率X%，转化率X%】${jdTip}`;
+        } else if (/设计|UI|UX/.test(rewritten)) {
+          return `• ${rewritten}【💡 建议量化：输出X套方案，设计规范覆盖X个页面】${jdTip}`;
+        } else if (/管理|组织|协调/.test(rewritten)) {
+          return `• ${rewritten}【💡 建议量化：统筹X人团队，完成X项任务，效率提升X%】${jdTip}`;
+        } else if (/撰写|写作|编辑/.test(rewritten)) {
+          return `• ${rewritten}【💡 建议量化：产出X篇文章，总阅读量X，平均互动X】${jdTip}`;
+        } else {
+          return `• ${rewritten}【💡 建议补充：具体做了什么？取得了什么成果？用数字说话】${jdTip}`;
+        }
+      }
+
+      // 等级4：中等质量描述（有具体动作但缺数据） → 强化动词 + 具体量化提示 + JD融入
+      let enhanced = cleanDesc;
+
+      // 动词智能升级（根据上下文选择合适的强动词）
+      const smartVerbUpgrade = [
+        { weak: /^参与/, strong: '主导' },
+        { weak: /^协助/, strong: '推动' },
+        { weak: /^帮助/, strong: '支持' },
+        { weak: /^了解/, strong: '掌握' },
+        { weak: /^学习/, strong: '研究' },
+        { weak: /^接触/, strong: '实践' },
+        { weak: /^配合/, strong: '协同' },
+        { weak: /^跟进/, strong: '推进' },
+      ];
+      for (const { weak, strong } of smartVerbUpgrade) {
+        if (weak.test(enhanced)) {
+          enhanced = enhanced.replace(weak, strong);
+          break;
+        }
+      }
+
+      // 如果没有强动词开头，尝试添加
+      const hasStrongStart = /^(主导|负责|策划|设计|开发|搭建|优化|实现|完成|推动|领导|管理|创建|制定|执行|协调|分析|重构|落地|达成|突破|获得|产出|交付|统筹|改进|迭代)/.test(enhanced);
+      if (!hasStrongStart && enhanced.length > 5) {
+        // 智能推断应该用什么动词（优先参考JD高频动作词）
+        if (/开发|编程|代码|系统|平台|架构/.test(enhanced)) enhanced = '开发' + enhanced;
+        else if (/设计|UI|UX|界面|视觉/.test(enhanced)) enhanced = '设计' + enhanced;
+        else if (/分析|数据|报表|统计/.test(enhanced)) enhanced = '分析' + enhanced;
+        else if (/运营|推广|营销|活动/.test(enhanced)) enhanced = '策划' + enhanced;
+        else if (/管理|组织|协调|安排/.test(enhanced)) enhanced = '统筹' + enhanced;
+        else if (/撰写|编辑|写作|文档/.test(enhanced)) enhanced = '撰写' + enhanced;
+        else if (/测试|验证|检查/.test(enhanced)) enhanced = '执行' + enhanced;
+        else enhanced = '负责' + enhanced;
+      }
+
+      // 量化建议：根据描述内容给出精准的量化方向
+      const hasData = /(\d+\.?\d*%|\d+倍|\d+\.?\d*万|\d+条|\d+个|\d+人|\d+次|\d+元|\d+篇|\d+名|\d+家|\d+项|\d+天|\d+月)/.test(enhanced);
+      if (!hasData) {
+        const specificTips = [
+          { pattern: /开发|编程|代码|系统|架构|重构|上线/, tip: '💡 补充：完成X个功能，代码量X行，系统响应时间缩短X%' },
+          { pattern: /设计|UI|UX|界面|视觉|原型/, tip: '💡 补充：输出X套方案，设计规范覆盖X页面，用户满意度X%' },
+          { pattern: /分析|数据|报表|统计|指标/, tip: '💡 补充：处理X条数据，产出X份分析报告，准确率X%' },
+          { pattern: /运营|推广|营销|活动|拉新|促活/, tip: '💡 补充：活动覆盖X人，转化率X%，ROI达到X' },
+          { pattern: /管理|组织|协调|安排|统筹/, tip: '💡 补充：统筹X人团队，X天内完成，效率提升X%' },
+          { pattern: /撰写|编辑|写作|文档|内容/, tip: '💡 补充：产出X篇文章，总阅读量X，平均互动率X%' },
+          { pattern: /优化|改进|提升|迭代/, tip: '💡 补充：优化后指标提升X%，成本降低X%' },
+          { pattern: /调研|研究|调查|访谈/, tip: '💡 补充：收集X份样本，提炼X个关键洞察，支撑X决策' },
+          { pattern: /测试|验证|检查|审查/, tip: '💡 补充：执行X个测试用例，发现X个缺陷，通过率X%' },
+          { pattern: /搭建|构建|创建|从0/, tip: '💡 补充：从0到1搭建，服务X用户，可用性达X%' },
+        ];
+        let tipAdded = false;
+        for (const { pattern, tip } of specificTips) {
+          if (pattern.test(enhanced)) {
+            enhanced += `【${tip}】`;
+            tipAdded = true;
+            break;
+          }
+        }
+        if (!tipAdded) {
+          enhanced += '【💡 建议补充量化成果：做了什么 + 取得了什么可量化的结果】';
+        }
+      }
+
+      // JD 关键词匹配标注（中等质量描述）
+      if (hasJDHighlight) {
+        enhanced += ` 🎯【JD匹配：${matchedJDKeywords.slice(0, 3).join('、')}】`;
+      } else if (matchedJDKeywords.length === 1) {
+        enhanced += ` 🔗【已涉及：${matchedJDKeywords[0]}】`;
+      }
+
+      return '• ' + enhanced;
+    }
+
+    // 删除简历中的无效/空洞内容
+    function removeWeakContent(lines) {
+      const emptyPhrases = [
+        '认真负责', '踏实肯干', '吃苦耐劳', '积极向上', '乐观开朗',
+        '性格开朗', '勤奋好学', '努力', '有责任心', '有上进心',
+        '工作认真', '态度端正', '服从安排', '听从指挥',
+      ];
+      return lines.filter(line => {
+        const trimmed = line.trim();
+        if (trimmed.length < 4) return false;
+        // 纯形容词/空话行
+        if (emptyPhrases.some(p => trimmed === p || trimmed.includes(p) && trimmed.length < 15)) {
+          return false;
+        }
+        return true;
+      });
+    }
+
+    // 检查是否为真实的项目/经历名称（非标题行）
+    function isRealExperienceName(line) {
+      const clean = line.replace(/^[•\-\*\d.\s、▶]+/, '').trim();
+      // 有实质内容且不是纯标题格式
+      return clean.length > 3 && clean.length < 60 &&
+        !/^(项目经历|实习经历|工作经历|教育背景|专业技能|自我评价|个人信息)/.test(clean);
+    }
+
+    // 小红书风格：个人优势摘要（代替传统自我评价）
+    // 小红书核心原则：个人优势摘要只写最核心的3点 - 学历背景、核心硬技能、最亮眼数据成就
+    // 不混入校园经历、项目经历、实习经历的具体内容，那些有独立模块
+    function generateSelfEval(personalInfo, sections, jdKeywords, jobTitle, educationList) {
+      const highestEdu = educationList && educationList.length > 0
+        ? educationList.reduce((highest, cur) => {
+            const order = { '博士': 4, '硕士': 3, '本科': 2, '学士': 2, '大专': 1, '专科': 1 };
+            return (order[cur.degree] || 0) > (order[highest.degree] || 0) ? cur : highest;
+          }, educationList[0])
+        : null;
+
+      const school = highestEdu?.school || personalInfo.school || '';
+      const major = highestEdu?.major || personalInfo.major || '';
+      const degree = highestEdu?.degree || personalInfo.degree || '';
+
+      // 教育背景摘要（只一行）
+      const eduShort = school
+        ? `${school}${degree ? ' ' + degree : ''}${major ? '（' + major + '）' : ''}`
+        : (degree || major ? `${degree || ''}${major ? ' ' + major : ''}` : '');
+
+      // 提取硬技能（从 sections.skills 中提取，只取技术类/工具类，不取软技能）
+      const skillsText = (sections.skills || []).join(' ');
+      const rawSkills = extractSkillsList(skillsText || sections.others.join(' ') || '');
+      const isHardSkill = (s) => {
+        if (!/^[A-Za-z+#.0-9\s\-]+$/.test(s) && !/Python|Java|SQL|React|Vue|Node|Docker|K8s|TensorFlow|PyTorch|Excel|PPT|PS|PR|Figma|Sketch|CAD|SPSS|Tableau|Power\s*BI|AWS|Linux|Git|C\+\+|机器学习|深度学习|数据分析|数据可视化/.test(s)) return false;
+        // 排除非技能内容
+        if (/认真|踏实|吃苦|积极|乐观|开朗|勤奋|沟通|团队|协作|领导|组织|管理能力/.test(s)) return false;
+        if (/^(本科|学士|硕士|研究生|博士|大专|专科|MBA|EMBA|GPA|绩点)/.test(s)) return false;
+        if (/(?:大学|学院|University|College|公司|集团)/.test(s)) return false;
+        if (/^[\u4e00-\u9fa5]{2,8}(?:委员|主席|部长|干事|社长|队长|会长|组长)$/.test(s)) return false;
+        if (/^(经济学|金融学|会计学|计算机科学|软件工程|工商管理|市场营销|统计学|法学|英语|数学|物理学|心理学|社会学|设计学|新闻传播)$/.test(s)) return false;
+        return true;
+      };
+      const hardSkills = rawSkills.filter(s => isHardSkill(s)).slice(0, 5);
+
+      // 从简历经历中提取最亮眼的量化数据
+      let bestAchievement = '';
+      const allLines = [...(sections.internship || []), ...(sections.projects || []), ...(sections.campus || [])];
+      const allText = allLines.join(' ');
+      const quantPatterns = [
+        /(?:提升|增长|提高|增加|完成|实现|达到|获得|创造|节省|产出|负责|主导|推动|管理|优化)[^。，,\n]{0,40}?(\d+\.?\d*%|\d+倍|\d+\.?\d*万|\d+个|\d+人|\d+次|\d+篇|\d+元|\d+名)/g,
+      ];
+      let bestMatch = null;
+      for (const pattern of quantPatterns) {
+        const matches = allText.matchAll(pattern);
+        for (const m of matches) {
+          const candidate = m[0].trim();
+          if (!bestMatch || candidate.length > bestMatch.length) {
+            bestMatch = candidate;
+          }
+        }
+      }
+
+      let lines = [];
+
+      // 第1点：教育背景
+      if (eduShort) {
+        lines.push(`🎓 ${eduShort}`);
+      } else if (major) {
+        lines.push(`🎓 ${major}专业${degree || ''}`);
+      }
+
+      // 第2点：核心硬技能（只写技能名，不写经历内容）
+      if (hardSkills.length >= 2) {
+        lines.push(`🛠 ${hardSkills.slice(0, 5).join('、')}`);
+      } else if (rawSkills.length >= 2) {
+        lines.push(`🛠 ${rawSkills.slice(0, 5).join('、')}`);
+      } else {
+        const relatedTech = jdKeywords.filter(k =>
+          /^[A-Za-z+#.0-9]+$/.test(k) && k.length >= 2
+        ).slice(0, 3);
+        if (relatedTech.length > 0) {
+          lines.push(`🛠 ${relatedTech.join('、')}`);
+        }
+      }
+
+      // 第3点：最亮眼数据成就
+      if (bestMatch) {
+        lines.push(`🏆 ${bestMatch}`);
+      } else {
+        // 统计有多少段经历
+        const internCount = (sections.internship || []).filter(l => l.trim().length > 10 && !/^【|^\[/.test(l)).length;
+        const projCount = (sections.projects || []).filter(l => l.trim().length > 10 && !/^【|^\[/.test(l)).length;
+        if (internCount > 3 && projCount > 3) {
+          lines.push('🏆 有实习+项目双重实践经验');
+        } else if (internCount > 3) {
+          lines.push('🏆 有相关实习经历');
+        } else if (projCount > 3) {
+          lines.push('🏆 有多个项目实践经验');
+        } else {
+          lines.push('🏆 具备扎实的专业基础和实践能力');
+        }
+      }
+
+      // 不超过3行
+      return lines.slice(0, 3).join('\n');
+    }
+
+    // ==================== 计算 JD 与简历各模块的关联度 ====================
+    // 返回值：匹配关键词列表 + 缺失关键词列表 + 关联度评分
+    function computeJDAlignment(contentText, jdKeywords, resumeSkills) {
+      const matched = [];
+      const missing = [];
+      for (const kw of jdKeywords) {
+        if (kw.length < 2) continue;
+        if (contentText.toLowerCase().includes(kw.toLowerCase()) || (resumeSkills || []).some(s => s.toLowerCase().includes(kw.toLowerCase()))) {
+          if (!matched.includes(kw)) matched.push(kw);
+        } else {
+          if (!missing.includes(kw)) missing.push(kw);
+        }
+      }
+      const score = jdKeywords.length > 0 ? Math.round((matched.length / jdKeywords.length) * 100) : 0;
+      return { matched, missing, score };
+    }
+
+    // ==================== 小红书风格简历优化（严格五模块结构） ====================
+    // 核心理念：
+    // 1. 每个模块内容独立，不交叉混杂
+    // 2. 技能证书只放技能+证书，不放经历/获奖内容
+    // 3. 实习/项目/奖项各自独立模块，校园经历作为辅助
+    // 4. 综合能力从技能中分离，只放可迁移软技能
+    // 5. 🆕 每个模块标注 JD 关联度，帮助用户针对性优化
+    function optimizeResume(resumeText, jobTitle, analysisResult) {
+      const jd = JD_TEMPLATES[jobTitle] || "";
+      const jdKW = extractKeywords(jd);
+      const jdSkillKeywords = jdKW.filter(k => k.length >= 2 && /[a-zA-Z\u4e00-\u9fa5]/.test(k));
+
+      // 使用 analysisResult 中已解析好的结构化数据
+      const personalInfo = analysisResult.personalInfo || extractPersonalInfo(resumeText, parseResumeSections(resumeText));
+      const educationList = analysisResult.educationList || [];
+      const internshipList = analysisResult.internshipList || [];
+      const projectList = analysisResult.projectList || [];
+      const campusList = analysisResult.campusList || [];
+      const userSkills = analysisResult.skillsList || extractSkillsList(resumeText);
+      const sections = analysisResult.sections || parseResumeSections(resumeText);
+
+      const changeLog = [];
+
+      // ===== 计算各模块与 JD 的关联度 =====
+      const eduText = educationList.map(e => `${e.school} ${e.degree} ${e.major}`).join(' ');
+      const internText = internshipList.map(e => `${e.company} ${e.position} ${e.description.join(' ')}`).join(' ');
+      const projText = projectList.map(e => `${e.name} ${e.description.join(' ')}`).join(' ');
+      const skillText = userSkills.join(' ');
+
+      const eduAlignment = computeJDAlignment(eduText, jdSkillKeywords, userSkills);
+      const internAlignment = computeJDAlignment(internText, jdSkillKeywords, userSkills);
+      const projAlignment = computeJDAlignment(projText, jdSkillKeywords, userSkills);
+      const skillAlignment = computeJDAlignment(skillText, jdSkillKeywords, []);
+
+      // ===== 技能智能分类（小红书标准：技术栈 / 工具 / 语言 / 证书 严格分离） =====
+      // 硬技能判定规则：纯ASCII技术栈（但要排除教育信息、职位、组织等非技能内容）
+      const isTechSkill = (s) => {
+        if (!/^[A-Za-z+#.0-9\s\-\/]+$/.test(s)) return false;
+        if (s.length < 2 || s.length > 30) return false;
+        // 排除纯数字/电话号码
+        if (/^\d+$/.test(s)) return false;
+        if (/^1[3-9]\d{9}$/.test(s)) return false;
+        // 排除学历/学位相关
+        if (/^(Bachelor|Master|Doctor|PhD|MBA|EMBA|GPA)$/i.test(s)) return false;
+        // 排除学校相关
+        if (/(?:University|College|School|Institute)/i.test(s)) return false;
+        // 排除公司/组织相关
+        if (/(?:Inc|Ltd|Corp|Company|Group|LLC)/i.test(s)) return false;
+        // 排除纯月份/年份
+        if (/^(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec|January|February|March|April|June|July|August|September|October|November|December)$/i.test(s)) return false;
+        return true;
+      };
+      const isCertOrLang = (s) => /英语|四级|六级|雅思|托福|日语|韩语|法语|德语|普通话|计算机.*级|会计|证券|基金|CPA|CFA|FRM|PMP|教师资格|司法|建造师|驾驶证|CET|TEM|N\d|JLPT|TOPIK/i.test(s);
+      const isSoftSkill = (s) => /沟通|协调|组织|领导|管理|团队|演讲|表达|写作|创新|逻辑|分析|抗压|执行|规划|统筹|谈判|决策|解决问题|时间管理|项目管理|跨部门|客户|演讲|汇报/i.test(s) && s.length <= 10;
+      const isEmptyWord = (s) => /认真|踏实|吃苦|积极|乐观|开朗|勤奋|努力|上进|责任心|态度|服从|性格/.test(s) && s.length <= 6;
+      // 排除明显不是技能的内容（教育信息、职位头衔、组织名称、个人信息、电话号码、邮箱等）
+      const isNotSkillContent = (s) => {
+        if (isEmptyWord(s)) return true;
+        // 纯数字/电话号码/邮箱等
+        if (/^[\d\s\-()+]{5,}$/.test(s)) return true;
+        if (/^1[3-9]\d{9}$/.test(s)) return true; // 手机号
+        if (/^[\w.\-+]+@[\w.\-]+\.\w+$/.test(s)) return true; // 邮箱
+        if (/^\d{2,4}[年.\-/]\d{1,2}[月.\-/]\d{1,2}[日]?$/.test(s)) return true; // 日期
+        // 学历/学位
+        if (/^(本科|学士|硕士|研究生|博士|大专|专科|MBA|EMBA|高中|中专|GPA|绩点|政治面貌|群众|团员|党员)/.test(s)) return true;
+        // 纯专业名（带括号的如"经济学（本科）"）
+        if (/^[\u4e00-\u9fa5]{2,10}（(?:本科|硕士|博士|学士|研究生|大专)）$/.test(s)) return true;
+        // 纯中文专业名
+        if (/^(经济学|金融学|会计学|计算机科学|软件工程|工商管理|市场营销|统计学|法学|英语|数学|物理学|心理学|社会学|设计学|新闻传播|电子商务|物流管理|人力资源管理|数据科学|人工智能|电子信息工程|数字媒体|广告学|汉语言文学|临床医学|建筑学|土木工程|机械工程|电气工程)$/.test(s)) return true;
+        // 职位/头衔
+        if (/^[\u4e00-\u9fa5]{2,8}(?:委员|主席|部长|干事|社长|队长|会长|组长|代表)$/.test(s)) return true;
+        // 组织名
+        if (/(?:学生会|社团|协会|团委|党支部|志愿者|辩论队|创业团队|俱乐部|青协|青志|社联)/.test(s)) return true;
+        // 个人信息标签+值
+        if (/^(姓名|电话|手机|邮箱|性别|年龄|出生|籍贯|地址|政治面貌|民族|身高|体重|微信|QQ|现居|所在地|居住地|户口|婚姻|求职意向|目标岗位|期望薪资)/.test(s)) return true;
+        if (/^[\u4e00-\u9fa5]{2,4}$/.test(s) && !/Python|Java|SQL|React|Vue|Node|Excel|PPT/.test(s)) return true; // 短中文名
+        // 学校/公司名
+        if (/(?:大学|学院|公司|集团|科技|有限|银行|证券|事务所|医院)$/.test(s)) return true;
+        // 纯日期
+        if (/^\d{4}[年.\-/]?\d{1,2}?[月]?$/.test(s)) return true;
+        return false;
+      };
+
+      // 技术技能（编程语言/框架/工具）—— 额外过滤掉非技能内容
+      const techSkills = [...new Set(userSkills.filter(s => isTechSkill(s) && !isCertOrLang(s) && !isNotSkillContent(s)))];
+      // 证书/语言
+      const certSkills = [...new Set(userSkills.filter(s => isCertOrLang(s) && !isNotSkillContent(s)))];
+      // 软技能（综合能力）
+      const softSkills = [...new Set(userSkills.filter(s => isSoftSkill(s) && !isEmptyWord(s) && !isTechSkill(s) && !isCertOrLang(s) && !isNotSkillContent(s)))];
+      // JD 匹配的技术技能排前面
+      const matchedTech = techSkills.filter(s => jdSkillKeywords.some(jk => s.toLowerCase().includes(jk.toLowerCase()) || jk.toLowerCase().includes(s.toLowerCase())));
+      const unmatchedTech = techSkills.filter(s => !matchedTech.includes(s));
+      const sortedTechSkills = [...matchedTech, ...unmatchedTech];
+
+      // JD 缺失的技能
+      const missingSkills = jdSkillKeywords.filter(k =>
+        !userSkills.some(s => s.toLowerCase() === k.toLowerCase()) &&
+        isTechSkill(k)
+      ).slice(0, 5);
+
+      let optimized = "";
+
+      // ==================== 小红书高赞简历五模块模板 ====================
+      // 模块顺序：个人信息 → 教育背景 → 实习经历 → 项目经历 → 技能特长
+      // 小红书方法论：
+      // 1. 个人信息区：姓名+求职意向+联系方式，一行展示，简洁清晰
+      // 2. 教育背景：时间倒序，学校+学历+专业+时间，GPA高则标注
+      // 3. 实习经历：STAR法则，强动词开头，量化成果
+      // 4. 项目经历：突出角色和贡献，技术栈+成果
+      // 5. 技能特长：硬技能/语言证书/综合能力，分类展示
+
+      const topName = personalInfo.name || '求职者';
+
+      // ==================== 模块一：个人信息 ====================
+      optimized += "┌──────────────────────────────────────────────────┐\n";
+      optimized += `│  ${topName.padEnd(16, ' ')}  │  求职意向：${jobTitle.padEnd(20, ' ')}│\n`;
+      optimized += "├──────────────────────────────────────────────────┤\n";
+
+      const infoParts = [];
+      if (personalInfo.phone) infoParts.push(`📞 ${personalInfo.phone}`);
+      if (personalInfo.email) infoParts.push(`✉ ${personalInfo.email}`);
+      if (personalInfo.age) infoParts.push(`${personalInfo.age}岁`);
+      if (personalInfo.gender) infoParts.push(personalInfo.gender);
+      if (personalInfo.city) infoParts.push(`📍 ${personalInfo.city}`);
+      if (infoParts.length > 0) {
+        optimized += '│  ' + infoParts.join('  │  ') + '  │\n';
+      } else {
+        // 从原简历提取
+        const firstLines = resumeText.split('\n').filter(l => l.trim()).slice(0, 3);
+        if (firstLines.length > 0) optimized += '│  ' + firstLines.join('  │  ').substring(0, 44) + '  │\n';
+      }
+      optimized += "└──────────────────────────────────────────────────┘\n\n";
+
+      // ==================== 模块二：教育背景 ====================
+      optimized += "━━━  教 育 背 景  ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n";
+      if (educationList.length > 0) {
+        const degreeOrder = { '博士': 1, '硕士': 2, '本科': 3, '学士': 3, '大专': 4, '专科': 4 };
+        const sorted = [...educationList].sort((a, b) => (degreeOrder[a.degree] || 5) - (degreeOrder[b.degree] || 5));
+        for (const edu of sorted) {
+          let eduLine = '● ';
+          if (edu.school) eduLine += edu.school;
+          if (edu.degree) eduLine += '  ' + edu.degree;
+          if (edu.major) eduLine += ' · ' + edu.major;
+          if (edu.time) eduLine += '  |  ' + edu.time;
+          if (edu.gpa && parseFloat(edu.gpa) >= 3.0) eduLine += '  |  GPA ' + edu.gpa;
+          optimized += eduLine + '\n';
+        }
+        changeLog.push('✅ 教育背景：按学历倒序展示');
+      } else {
+        const eduFromSection = (sections.education || []).filter(l => !/^【|^\[|^教育|^学历/.test(l) && l.trim().length > 3);
+        if (eduFromSection.length > 0) {
+          for (const line of eduFromSection) optimized += line + '\n';
+        } else {
+          optimized += '⚠️ 未检测到教育背景信息，请补充学校、学历、专业等关键内容\n';
+        }
+      }
+      // JD 关联度
+      if (eduAlignment.score > 0) {
+        optimized += `  📊 JD关联度：${eduAlignment.score}% | 匹配词：${eduAlignment.matched.slice(0, 4).join('、') || '无'}${eduAlignment.missing.length > 0 ? ' | 建议补充：' + eduAlignment.missing.slice(0, 3).join('、') : ''}\n`;
+      }
+      optimized += '\n';
+
+      // ==================== 模块三：实习经历 ====================
+      // 小红书方法论：STAR法则 + 强动词开头 + 量化成果
+      // 格式：公司 · 岗位 | 时间 → 分点描述（动词开头 + 量化数据）
+      let effectiveInternshipList = internshipList;
+      let effectiveInternshipLines = (sections.internship || []).filter(l => l.trim().length > 3 && !/^【|^\[/.test(l));
+
+      // 只有当 internship 区域确实为空时，才从 others 智能提取
+      if (effectiveInternshipList.length === 0 && effectiveInternshipLines.length <= 2) {
+        const othersText = (sections.others || []).join('\n');
+        const fullText = othersText + '\n' + resumeText;
+        const hasInternshipContent = /(?:实习|工作经历|工作内容|岗位职责|在职|入职|离职|实习期)|(?:公司|集团|科技|有限|银行|证券|事务所).{0,30}(?:实习|工作|入职)/.test(fullText);
+        if (hasInternshipContent) {
+          const extraLines = [];
+          for (const line of (sections.others || [])) {
+            const clean = line.trim();
+            if (clean.length > 5 && !isSectionHeader(clean) &&
+                !/^【|^\[|^教育|^学历|^技能|^证书|^项目|^校园|^荣誉|^奖项|^自我/.test(clean) &&
+                (/(?:公司|集团|科技|有限|银行|证券|事务所|咨询|设计|媒体|医院|政府|研究院|部门|事业部)/.test(clean) ||
+                 /(?:实习|工作经历|工作内容|岗位职责|在职|入职|离职)/.test(clean) ||
+                 (/工程师|经理|专员|助理|实习生|主管|总监|负责人|分析师|设计师|运营|开发|测试|产品|市场|销售|财务|人力|行政|编辑|记者|策划/.test(clean) && /\d{4}/.test(clean)))) {
+              extraLines.push(clean);
+            }
+          }
+          if (extraLines.length > 0) {
+            effectiveInternshipLines = [...effectiveInternshipLines, ...extraLines];
+          }
+        }
+      }
+
+      let hasInternshipContent = effectiveInternshipList.length > 0 || effectiveInternshipLines.length > 0;
+      if (hasInternshipContent) {
+        optimized += "━━━  实 习 经 历  ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n";
+        if (effectiveInternshipList.length > 0) {
+          let optimizedCount = 0;
+          for (let i = 0; i < Math.min(effectiveInternshipList.length, 4); i++) {
+            const exp = effectiveInternshipList[i];
+            let header = '';
+            if (exp.company) header += exp.company;
+            if (exp.position) header += (header ? ' · ' : '') + exp.position;
+            if (exp.time) header += (header ? '  |  ' : '') + exp.time;
+            optimized += `▸ ${header}\n`;
+
+            const validDescs = [];
+            for (const desc of exp.description.slice(0, 4)) {
+              const enhanced = enhanceWithSTAR(desc, jdSkillKeywords, resumeText);
+              if (enhanced && enhanced.trim()) {
+                validDescs.push(enhanced);
+                if (!isHighQualityDesc(desc) && !isWeakDescription(desc)) optimizedCount++;
+              }
+            }
+            for (const d of validDescs) {
+              optimized += '   ' + d + '\n';
+            }
+            if (validDescs.length === 0 && exp.description.length > 0) {
+              // 如果原始描述存在但优化后为空，保留原始描述
+              for (const desc of exp.description.slice(0, 3)) {
+                optimized += '   · ' + desc.trim() + '\n';
+              }
+            }
+            optimized += '\n';
+          }
+          if (optimizedCount > 0) {
+            changeLog.push(`✅ 实习经历：优化了${optimizedCount}条描述（STAR法则+量化成果）`);
+          } else {
+            changeLog.push('✅ 实习经历：按公司·岗位·时间·成果标准格式组织');
+          }
+        } else if (effectiveInternshipLines.length > 0) {
+          for (const line of effectiveInternshipLines) {
+            const enhanced = enhanceWithSTAR(line.trim(), jdSkillKeywords, resumeText);
+            if (enhanced && enhanced.trim()) optimized += enhanced + '\n';
+          }
+          optimized += '\n';
+          changeLog.push('✅ 实习经历：已从简历中提取并优化');
+        }
+        // JD 关联度
+        if (internAlignment.score > 0) {
+          optimized += `  📊 JD关联度：${internAlignment.score}% | 匹配词：${internAlignment.matched.slice(0, 4).join('、') || '无'}${internAlignment.missing.length > 0 ? ' | 建议融入：' + internAlignment.missing.slice(0, 3).join('、') : ''}\n`;
+        }
+      } else {
+        // 无实习经历时给出提示
+        optimized += "━━━  实 习 经 历  ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n";
+        optimized += '⚠️ 未检测到实习经历。如为应届生，可将项目经历或课程实践作为重点展示。\n';
+        if (internAlignment.missing.length > 0) {
+          optimized += `  💡 该岗位关注以下能力（建议在项目经历中体现）：${internAlignment.missing.slice(0, 5).join('、')}\n`;
+        }
+        optimized += '\n';
+      }
+
+      // ==================== 模块四：项目经历 ====================
+      // 小红书方法论：突出角色和贡献，技术栈 + 量化成果
+      let effectiveProjectList = projectList;
+      let effectiveProjectLines = (sections.projects || []).filter(l => l.trim().length > 3 && !/^【|^\[/.test(l));
+
+      if (effectiveProjectList.length === 0 && effectiveProjectLines.length <= 2) {
+        const extraLines = [];
+        for (const line of (sections.others || [])) {
+          const clean = line.trim();
+          if (clean.length > 5 && !isSectionHeader(clean) &&
+              !/^【|^\[|^教育|^学历|^技能|^证书|^实习|^工作|^校园|^荣誉|^奖项|^自我/.test(clean) &&
+              (/(?:项目|系统|平台|应用|App|APP|网站|小程序|工具).{0,20}(?:开发|设计|实现|搭建|构建|优化|完成)/.test(clean) ||
+               /(?:开发|设计|实现|搭建|构建|优化|完成).{0,20}(?:项目|系统|平台|应用|App|APP|网站|小程序|工具)/.test(clean) ||
+               /基于.*(?:开发|实现|设计|构建)/.test(clean) ||
+               /使用.*(?:技术|框架|语言|工具).*(?:开发|实现|完成)/.test(clean))) {
+            extraLines.push(clean);
+          }
+        }
+        if (extraLines.length > 0) {
+          effectiveProjectLines = [...effectiveProjectLines, ...extraLines];
+        }
+      }
+
+      let hasProjectContent = effectiveProjectList.length > 0 || effectiveProjectLines.length > 0;
+      if (hasProjectContent) {
+        optimized += "━━━  项 目 经 历  ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n";
+        if (effectiveProjectList.length > 0) {
+          let optimizedCount = 0;
+          for (let i = 0; i < Math.min(effectiveProjectList.length, 4); i++) {
+            const proj = effectiveProjectList[i];
+            let header = proj.name || '项目经历';
+            if (proj.time) header += '  |  ' + proj.time;
+            if (proj.role) header += '  |  角色：' + proj.role;
+            optimized += `▸ ${header}\n`;
+
+            const validDescs = [];
+            for (const desc of proj.description.slice(0, 4)) {
+              const enhanced = enhanceWithSTAR(desc, jdSkillKeywords, resumeText);
+              if (enhanced && enhanced.trim()) {
+                validDescs.push(enhanced);
+                if (!isHighQualityDesc(desc) && !isWeakDescription(desc)) optimizedCount++;
+              }
+            }
+            for (const d of validDescs) {
+              optimized += '   ' + d + '\n';
+            }
+            if (validDescs.length === 0 && proj.description.length > 0) {
+              for (const desc of proj.description.slice(0, 3)) {
+                optimized += '   · ' + desc.trim() + '\n';
+              }
+            }
+            optimized += '\n';
+          }
+          if (optimizedCount > 0) {
+            changeLog.push(`✅ 项目经历：优化了${optimizedCount}条描述（STAR法则+量化成果）`);
+          } else {
+            changeLog.push('✅ 项目经历：按项目名·时间·成果标准格式组织');
+          }
+        } else if (effectiveProjectLines.length > 0) {
+          for (const line of effectiveProjectLines) {
+            const enhanced = enhanceWithSTAR(line.trim(), jdSkillKeywords, resumeText);
+            if (enhanced && enhanced.trim()) optimized += enhanced + '\n';
+          }
+          optimized += '\n';
+          changeLog.push('✅ 项目经历：已从简历中提取并优化');
+        }
+        // JD 关联度
+        if (projAlignment.score > 0) {
+          optimized += `  📊 JD关联度：${projAlignment.score}% | 匹配词：${projAlignment.matched.slice(0, 4).join('、') || '无'}${projAlignment.missing.length > 0 ? ' | 建议融入：' + projAlignment.missing.slice(0, 3).join('、') : ''}\n`;
+        }
+      } else {
+        optimized += "━━━  项 目 经 历  ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n";
+        optimized += '⚠️ 未检测到项目经历。面试官通常会重点关注该模块，建议补充课程项目或竞赛经历。\n';
+        if (projAlignment.missing.length > 0) {
+          optimized += `  💡 该岗位关注以下能力（建议在项目描述中体现）：${projAlignment.missing.slice(0, 5).join('、')}\n`;
+        }
+        optimized += '\n';
+      }
+
+      // ==================== 模块五：技能特长 ====================
+      // 小红书方法论：硬技能/语言证书/综合能力 分类展示
+      // 校园经历和荣誉奖项整合进技能特长区域（作为辅助信息）
+      optimized += "━━━  技 能 特 长  ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n";
+
+      let hasAnySkill = false;
+
+      // 5.1 专业技能（技术/工具）
+      if (sortedTechSkills.length > 0) {
+        optimized += `▸ 专业技能：${sortedTechSkills.slice(0, 8).join('、')}\n`;
+        hasAnySkill = true;
+      }
+
+      // 5.2 证书/语言
+      const certsToShow = certSkills.slice(0, 5);
+      if (certsToShow.length > 0) {
+        optimized += `▸ 证书语言：${certsToShow.join('、')}\n`;
+        hasAnySkill = true;
+      }
+
+      // 5.3 综合能力（软技能）
+      if (softSkills.length > 0) {
+        optimized += `▸ 综合能力：${softSkills.slice(0, 6).join('、')}\n`;
+        hasAnySkill = true;
+      }
+
+      // 5.4 JD 缺失技能建议
+      if (missingSkills.length > 0) {
+        optimized += `▸ 💡 建议补充：${missingSkills.slice(0, 3).join('、')}（目标岗位高频技能）\n`;
+        changeLog.push(`💡 标注了${Math.min(missingSkills.length, 3)}个建议补充的技能`);
+        hasAnySkill = true;
+      }
+
+      // 5.5 荣誉奖项（作为技能特长的补充）
+      const hasAwards = (sections.awards || []).filter(l => l.trim().length > 3 && !/^【|^\[/.test(l)).length > 0;
+      const awardFromSkills = userSkills.filter(s =>
+        /奖|学金|荣誉|优秀|三好|标兵|竞赛|比赛|大赛|杯|称号|证书|级$|CET|四级|六级|雅思|托福/.test(s) && s.length > 2
+      );
+      if (hasAwards || awardFromSkills.length > 0) {
+        optimized += '\n▸ 荣誉奖项：\n';
+        if (hasAwards) {
+          for (const award of (sections.awards || []).filter(l => l.trim().length > 3 && !/^【|^\[/.test(l)).slice(0, 5)) {
+            optimized += `   · ${award.trim()}\n`;
+          }
+        }
+        if (awardFromSkills.length > 0) {
+          for (const a of awardFromSkills) {
+            if (!optimized.includes(a)) {
+              optimized += `   · ${a}\n`;
+            }
+          }
+        }
+        hasAnySkill = true;
+      }
+
+      // 5.6 校园经历摘要（如果有，作为技能特长的实践佐证）
+      let effectiveCampusList = campusList;
+      let effectiveCampusLines = (sections.campus || []).filter(l => l.trim().length > 3 && !/^【|^\[/.test(l));
+      if (effectiveCampusList.length > 0) {
+        optimized += '\n▸ 校园实践：\n';
+        for (let i = 0; i < Math.min(effectiveCampusList.length, 2); i++) {
+          const camp = effectiveCampusList[i];
+          let header = camp.org || '';
+          if (camp.role) header += (header ? ' · ' : '') + camp.role;
+          if (camp.time) header += (header ? '  |  ' : '') + camp.time;
+          optimized += `   · ${header}\n`;
+        }
+        hasAnySkill = true;
+      }
+
+      // 如果技能完全为空
+      if (!hasAnySkill) {
+        const jdTech = jdSkillKeywords.filter(k => /^[A-Za-z+#]+$/.test(k)).slice(0, 6);
+        if (jdTech.length > 0) {
+          optimized += `▸ 建议展示技能：${jdTech.join('、')}\n`;
+        } else {
+          optimized += '（请根据你的实际技能进行补充）\n';
+        }
+      }
+
+      optimized += '\n';
+
+      // 技能 JD 关联度
+      if (skillAlignment.score > 0) {
+        optimized += `  📊 JD关联度：${skillAlignment.score}% | 匹配词：${skillAlignment.matched.slice(0, 5).join('、') || '无'}`;
+        if (skillAlignment.missing.length > 0) {
+          optimized += `\n  💡 目标岗位还要求以下技能（建议补充或学习后再写入简历）：${skillAlignment.missing.slice(0, 5).join('、')}`;
+        }
+        optimized += '\n';
+      }
+
+      optimized += '\n';
+
+      // ===== 底部优化说明 =====
+      // 添加模块级别的 JD 关联度汇总
+      const totalAlignment = Math.round(
+        (eduAlignment.score + internAlignment.score + projAlignment.score + skillAlignment.score) /
+        ((educationList.length > 0 ? 1 : 0) + (internshipList.length > 0 || (sections.internship || []).filter(l => l.trim().length > 3).length > 0 ? 1 : 0) + (projectList.length > 0 || (sections.projects || []).filter(l => l.trim().length > 3).length > 0 ? 1 : 0) + 1)
+      );
+      changeLog.push(`📊 JD匹配度参考：教育${eduAlignment.score}% / 实习${internAlignment.score}% / 项目${projAlignment.score}% / 技能${skillAlignment.score}%`);
+      changeLog.push('🎯 优化目标：让经历描述和技能展示更贴合目标岗位的JD关键词');
+
+      optimized += "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n";
+      optimized += "  📌 优化说明（参照小红书高赞简历方法论）\n";
+      optimized += "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n";
+      for (const log of changeLog) {
+        optimized += '  ' + log + '\n';
+      }
+      optimized += "\n  ⚠️ 温馨提示：\n";
+      optimized += "  · 所有内容基于真实简历，未编造虚假经历\n";
+      optimized += "  · 💡 标记处为建议补充量化数据的位置\n";
+      optimized += "  · 建议补充的技能需实际掌握后写入\n";
+      optimized += "  · 每次投递不同岗位建议微调关键词和经历排序\n";
+      optimized += "  · 模板结构：个人信息 → 教育背景 → 实习经历 → 项目经历 → 技能特长\n";
+      optimized += "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n";
+
+      return { optimized, changeLog };
+    }
+
+    // ==================== 组件 ====================
+
+    function TagSelector({ label, options, selected, onChange, maxSelect = 5 }) {
+      const toggleTag = (opt) => {
+        if (selected.includes(opt)) {
+          onChange(selected.filter(s => s !== opt));
+        } else if (selected.length < maxSelect) {
+          onChange([...selected, opt]);
+        }
+      };
+      return (
+        <div className="mb-4">
+          <label className="block text-sm font-semibold text-gray-700 mb-2">{label} <span className="text-gray-400 font-normal">（最多选{maxSelect}项）</span></label>
+          <div className="flex flex-wrap gap-2">
+            {options.map(opt => (
+              <span key={opt} onClick={() => toggleTag(opt)} className={`tag ${selected.includes(opt) ? 'tag-selected' : 'tag-unselected'}`}>
+                {opt}
+                {selected.includes(opt) && <span className="ml-1 text-xs">✓</span>}
+              </span>
+            ))}
+          </div>
+        </div>
+      );
+    }
+
+    function JobCard({ job, onSelect, selected }) {
+      const matchColor = job.matchRate >= 85 ? 'text-green-500' : job.matchRate >= 75 ? 'text-blue-500' : 'text-yellow-500';
+      const matchBg = job.matchRate >= 85 ? 'bg-green-50 border-green-200' : job.matchRate >= 75 ? 'bg-blue-50 border-blue-200' : 'bg-yellow-50 border-yellow-200';
+
+      return (
+        <div className={`card-hover bg-white rounded-2xl p-5 border ${selected ? 'border-indigo-400 ring-2 ring-indigo-100' : 'border-gray-100'} shadow-sm`}>
+          <div className="flex justify-between items-start mb-3">
+            <div className="flex-1">
+              <div className="flex items-center gap-2 mb-1">
+                <h3 className="text-lg font-bold text-gray-800">{job.title}</h3>
+                <span className="text-xs px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-600 font-medium">{job.type}</span>
+              </div>
+              <p className="text-sm text-gray-500">{job.company} · {job.industry} · {job.city}</p>
+            </div>
+            <div className={`text-center px-3 py-2 rounded-xl ${matchBg} border ml-3`}>
+              <div className={`text-2xl font-extrabold ${matchColor}`}>{job.matchRate}%</div>
+              <div className="text-xs text-gray-500">匹配度</div>
+            </div>
+          </div>
+          <div className="mb-3 p-3 bg-gray-50 rounded-xl">
+            <p className="text-sm text-gray-600 leading-relaxed">💡 {job.reason}</p>
+          </div>
+          <div className="mb-4">
+            <p className="text-xs font-semibold text-gray-500 mb-2">核心要求</p>
+            <ul className="space-y-1">
+              {job.requirements.map((req, i) => (
+                <li key={i} className="text-sm text-gray-600 flex items-start gap-2">
+                  <span className="text-indigo-400 mt-1">•</span> {req}
+                </li>
+              ))}
+            </ul>
+          </div>
+          <div className="flex flex-wrap gap-2 mb-3">
+            {job.tags.map(tag => (
+              <span key={tag} className="text-xs px-2 py-1 rounded-md bg-indigo-50 text-indigo-600">{tag}</span>
+            ))}
+          </div>
+          <div className="flex gap-2">
+            <a href={job.link} target="_blank" rel="noopener noreferrer" className="flex-1 text-center py-2.5 gradient-bg text-white rounded-xl text-sm font-semibold hover:opacity-90 transition">
+              前往官网投递 ↗
+            </a>
+            <button onClick={() => onSelect(job)} className={`px-4 py-2.5 rounded-xl text-sm font-semibold transition ${selected ? 'bg-indigo-100 text-indigo-700' : 'bg-gray-100 text-gray-600 hover:bg-gray-200'}`}>
+              {selected ? '已选择' : '选择分析'}
+            </button>
+          </div>
+        </div>
+      );
+    }
+
+    function DimensionBar({ label, score, color }) {
+      return (
+        <div className="mb-3">
+          <div className="flex justify-between text-sm mb-1">
+            <span className="text-gray-600">{label}</span>
+            <span className="font-semibold" style={{ color }}>{score}%</span>
+          </div>
+          <div className="w-full bg-gray-200 rounded-full h-2">
+            <div className="h-2 rounded-full transition-all duration-1000" style={{ width: `${score}%`, background: color }}></div>
+          </div>
+        </div>
+      );
+    }
+
+    // ==================== 主应用 ====================
+
+    function App() {
+      const [activeTab, setActiveTab] = useState('filter'); // filter | match
+      const [major, setMajor] = useState('');
+      const [skills, setSkills] = useState([]);
+      const [interests, setInterests] = useState([]);
+      const [jobs, setJobs] = useState([]);
+      const [displayCount, setDisplayCount] = useState(12);
+      const [loading, setLoading] = useState(false);
+      const [selectedJob, setSelectedJob] = useState(null);
+      const [resumeText, setResumeText] = useState('');
+      const [resumeFileName, setResumeFileName] = useState('');
+      const [analysisResult, setAnalysisResult] = useState(null);
+      const [analyzing, setAnalyzing] = useState(false);
+      const fileInputRef = useRef(null);
+      const resultsRef = useRef(null);
+      const matchRef = useRef(null);
+
+      const handleMatchJobs = () => {
+        if (!major) { alert('请选择专业背景'); return; }
+        setLoading(true);
+        setDisplayCount(12);
+        setTimeout(() => {
+          const matched = matchJobs({ major, skills, interests });
+          setJobs(matched);
+          setLoading(false);
+          setTimeout(() => resultsRef.current?.scrollIntoView({ behavior: 'smooth' }), 100);
+        }, 800);
+      };
+
+      const handleSelectJob = (job) => {
+        setSelectedJob(prev => prev?.id === job.id ? null : job);
+        setTimeout(() => matchRef.current?.scrollIntoView({ behavior: 'smooth' }), 100);
+      };
+
+      const [resumeParsing, setResumeParsing] = useState(false);
+      const [resumeParseError, setResumeParseError] = useState('');
+      const [editingResume, setEditingResume] = useState(false);
+
+      // 解析 PDF 文件
+      const parsePDF = async (file) => {
+        setResumeParsing(true);
+        setResumeParseError('');
+        try {
+          const arrayBuffer = await file.arrayBuffer();
+          const pdf = await pdfjsLib.getDocument({ data: arrayBuffer }).promise;
+          let fullText = '';
+          for (let i = 1; i <= pdf.numPages; i++) {
+            const page = await pdf.getPage(i);
+            const content = await page.getTextContent();
+            // 利用 PDF 坐标信息重建文本布局，避免盲目用空格连接
+            const items = content.items.filter(item => item.str && item.str.trim());
+            if (items.length === 0) continue;
+
+            // 按 Y 坐标降序排列（PDF Y 轴从上到下递减）
+            // transform[5] = Y 坐标, transform[4] = X 坐标
+            items.sort((a, b) => {
+              const yDiff = (b.transform[5] || 0) - (a.transform[5] || 0);
+              if (Math.abs(yDiff) > 2) return yDiff;
+              return (a.transform[4] || 0) - (b.transform[4] || 0);
+            });
+
+            // 按行分组：Y 坐标偏差超过阈值（~半行高度）视为新行
+            let currentY = items[0]?.transform?.[5] ?? 0;
+            let currentLine = [];
+            for (const item of items) {
+              const y = item.transform?.[5] ?? 0;
+              if (Math.abs(y - currentY) > 5 && currentLine.length > 0) {
+                // 同一行中文间不插入空格，直接拼接
+                fullText += currentLine.map(it => it.str).join('') + '\n';
+                currentLine = [];
+                currentY = y;
+              }
+              currentLine.push(item);
+            }
+            if (currentLine.length > 0) {
+              fullText += currentLine.map(it => it.str).join('') + '\n';
+            }
+            fullText += '\n'; // 页面间分隔
+          }
+          // 应用统一的文本预处理（清理符号、修复换行断裂）
+          const cleaned = preprocessText(fullText);
+          if (!cleaned) throw new Error('PDF 中未检测到可提取的文字，可能是扫描件或图片型 PDF');
+          setResumeText(cleaned);
+        } catch (err) {
+          console.error('PDF 解析失败:', err);
+          setResumeParseError('PDF 解析失败：' + (err.message || '未知错误') + '。请尝试手动粘贴简历内容。');
+          setResumeText('');
+        } finally {
+          setResumeParsing(false);
+        }
+      };
+
+      // 解析 DOCX 文件
+      const parseDOCX = async (file) => {
+        setResumeParsing(true);
+        setResumeParseError('');
+        try {
+          const arrayBuffer = await file.arrayBuffer();
+          const result = await mammoth.extractRawText({ arrayBuffer });
+          const text = result.value.trim();
+          if (!text) throw new Error('DOCX 中未检测到文字内容');
+          setResumeText(preprocessText(text));
+          if (result.messages && result.messages.length > 0) {
+            console.warn('DOCX 解析警告:', result.messages);
+          }
+        } catch (err) {
+          console.error('DOCX 解析失败:', err);
+          setResumeParseError('DOCX 解析失败：' + (err.message || '未知错误') + '。请尝试手动粘贴简历内容。');
+          setResumeText('');
+        } finally {
+          setResumeParsing(false);
+        }
+      };
+
+      // 解析 DOC 文件（旧格式，尝试作为文本读取，效果有限）
+      const parseDOC = async (file) => {
+        setResumeParsing(true);
+        setResumeParseError('');
+        try {
+          const text = await new Promise((resolve, reject) => {
+            const reader = new FileReader();
+            reader.onload = (e) => resolve(e.target.result);
+            reader.onerror = () => reject(new Error('文件读取失败'));
+            reader.readAsText(file, 'utf-8');
+          });
+          // 过滤乱码，并应用统一预处理
+          const rawText = text
+            .replace(/[^\u4e00-\u9fa5a-zA-Z0-9\s.,;:!?()（）、。，；：！？""''【】《》\-\n@+*#/]/g, '')
+            .trim();
+          if (!rawText || rawText.length < 20) {
+            throw new Error('.doc 为旧版 Word 格式，浏览器端无法完美解析。建议用 Word 另存为 .docx 或 .txt 格式后重新上传。');
+          }
+          setResumeText(preprocessText(rawText));
+        } catch (err) {
+          console.error('DOC 解析失败:', err);
+          setResumeParseError('DOC 解析失败：' + (err.message || '未知错误') + '。建议将文件另存为 .docx 或 .txt 格式，或直接粘贴简历内容。');
+          setResumeText('');
+        } finally {
+          setResumeParsing(false);
+        }
+      };
+
+      // 解析 TXT 文件
+      const parseTXT = (file) => {
+        setResumeParsing(true);
+        setResumeParseError('');
+        const reader = new FileReader();
+        reader.onload = (ev) => {
+          const text = ev.target.result || '';
+          if (!text.trim()) {
+            setResumeParseError('TXT 文件内容为空');
+            setResumeText('');
+          } else {
+            setResumeText(preprocessText(text));
+          }
+          setResumeParsing(false);
+        };
+        reader.onerror = () => {
+          setResumeParseError('文件读取失败，请重试');
+          setResumeParsing(false);
+        };
+        reader.readAsText(file, 'utf-8');
+      };
+
+      const handleFileUpload = (e) => {
+        const file = e.target.files[0];
+        if (!file) return;
+        setResumeFileName(file.name);
+        setAnalysisResult(null);
+
+        const ext = file.name.split('.').pop().toLowerCase();
+
+        if (ext === 'txt') {
+          parseTXT(file);
+        } else if (ext === 'pdf') {
+          parsePDF(file);
+        } else if (ext === 'docx') {
+          parseDOCX(file);
+        } else if (ext === 'doc') {
+          parseDOC(file);
+        } else {
+          setResumeParseError('不支持的文件格式：.' + ext + '。支持 PDF、DOCX、DOC、TXT');
+          setResumeText('');
+        }
+      };
+
+      const handleAnalyze = () => {
+        if (!selectedJob) { alert('请先在岗位列表中「选择分析」一个岗位'); return; }
+        if (!resumeText.trim()) { alert('请先上传简历文件'); return; }
+        setAnalyzing(true);
+        setTimeout(() => {
+          const result = analyzeResume(resumeText, selectedJob.title);
+          setAnalysisResult(result);
+          setAnalyzing(false);
+          setActiveTab('match');
+          setTimeout(() => matchRef.current?.scrollIntoView({ behavior: 'smooth' }), 100);
+        }, 1200);
+      };
+
+
+
+      return (
+        <div className="min-h-screen bg-gradient-to-br from-gray-50 via-indigo-50/30 to-purple-50/30">
+          {/* ===== 顶部导航 ===== */}
+          <nav className="glass sticky top-0 z-50 shadow-sm">
+            <div className="max-w-7xl mx-auto px-6 py-4 flex items-center justify-between">
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 gradient-bg rounded-xl flex items-center justify-center">
+                  <span className="text-white text-xl">🎯</span>
+                </div>
+                <div>
+                  <h1 className="text-xl font-extrabold gradient-text">AI 求职智能匹配助手</h1>
+                  <p className="text-xs text-gray-400">让每一次投递都更有把握</p>
+                </div>
+              </div>
+              <div className="flex gap-1 bg-gray-100 rounded-xl p-1">
+                {['filter', 'match'].map(tab => (
+                  <button key={tab} onClick={() => setActiveTab(tab)} className={`px-4 py-2 rounded-lg text-sm font-medium transition ${activeTab === tab ? 'bg-white shadow text-indigo-600' : 'text-gray-500 hover:text-gray-700'}`}>
+                    {{ filter: '🔍 岗位筛选', match: '📊 简历匹配' }[tab]}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </nav>
+
+          <main className="max-w-7xl mx-auto px-6 py-8">
+            {/* ===== 首页介绍区 ===== */}
+            <div className="text-center mb-10 animate-fadeIn">
+              <h2 className="text-3xl font-extrabold text-gray-800 mb-3">用 AI 精准匹配你的理想岗位</h2>
+              <p className="text-gray-500 max-w-2xl mx-auto text-lg leading-relaxed">
+                基于你的专业背景、技能特长和职业兴趣，智能筛选最适合的岗位；
+                上传简历即可获得匹配分析和优化建议，让简历初筛通过率翻倍提升。
+              </p>
+              <div className="flex justify-center gap-8 mt-6">
+                {[
+                  { icon: '🔍', title: '智能筛选', desc: '海量岗位精准匹配' },
+                  { icon: '📊', title: '深度分析', desc: '简历岗位多维比对' },
+                  { icon: '💡', title: '优化建议', desc: '小红书高赞优化方法论' },
+                ].map((item, i) => (
+                  <div key={i} className="text-center">
+                    <div className="w-14 h-14 gradient-bg-light rounded-2xl flex items-center justify-center mx-auto mb-2">
+                      <span className="text-2xl">{item.icon}</span>
+                    </div>
+                    <p className="text-sm font-semibold text-gray-700">{item.title}</p>
+                    <p className="text-xs text-gray-400">{item.desc}</p>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            {/* ===== 岗位智能筛选区 ===== */}
+            <div className="bg-white rounded-3xl shadow-sm border border-gray-100 p-8 mb-8 animate-fadeIn">
+              <h3 className="text-xl font-bold text-gray-800 mb-6 flex items-center gap-2">
+                <span className="text-2xl">🔍</span> 岗位智能筛选
+              </h3>
+
+              <div className="mb-5">
+                <label className="block text-sm font-semibold text-gray-700 mb-2">专业背景 <span className="text-red-400">*</span></label>
+                <select value={major} onChange={e => setMajor(e.target.value)} className="w-full md:w-1/2 px-4 py-3 rounded-xl border border-gray-200 bg-gray-50 text-gray-700 focus:outline-none focus:ring-2 focus:ring-indigo-400 focus:border-transparent transition">
+                  <option value="">请选择你的专业</option>
+                  {MAJORS.map(m => <option key={m} value={m}>{m}</option>)}
+                </select>
+              </div>
+
+              <TagSelector label="能力特长" options={SKILLS} selected={skills} onChange={setSkills} maxSelect={5} />
+              <TagSelector label="职业兴趣" options={INTERESTS} selected={interests} onChange={setInterests} maxSelect={3} />
+
+              <button onClick={handleMatchJobs} disabled={loading} className="gradient-bg text-white px-8 py-3.5 rounded-xl font-semibold text-lg hover:opacity-90 transition disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-2">
+                {loading ? (
+                  <><span className="animate-spin">⏳</span> 正在匹配岗位...</>
+                ) : (
+                  <>🚀 开始匹配岗位</>
+                )}
+              </button>
+            </div>
+
+            {/* ===== 岗位推荐结果区 ===== */}
+            <div ref={resultsRef}>
+              {jobs.length > 0 && (
+                <div className="mb-8 animate-fadeIn">
+                  <div className="flex items-center justify-between mb-5 flex-wrap gap-3">
+                    <h3 className="text-xl font-bold text-gray-800 flex items-center gap-2">
+                      <span className="text-2xl">📋</span> 岗位推荐结果
+                      <span className="text-sm font-normal text-gray-400">（共 {jobs.length} 个匹配岗位）</span>
+                    </h3>
+                    <div className="flex items-center gap-3">
+                      <span className="text-xs text-gray-400">点击「选择分析」可对岗位进行简历匹配</span>
+                      <button onClick={() => { handleMatchJobs(); }} className="text-sm bg-indigo-50 text-indigo-600 px-3 py-1.5 rounded-lg hover:bg-indigo-100 transition flex items-center gap-1">
+                        <span>🔄</span> 刷新岗位
+                      </button>
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+                    {jobs.slice(0, displayCount).map(job => (
+                      <JobCard key={job.id} job={job} onSelect={handleSelectJob} selected={selectedJob?.id === job.id} />
+                    ))}
+                  </div>
+                  {displayCount < jobs.length && (
+                    <div className="text-center mt-6">
+                      <button onClick={() => setDisplayCount(prev => Math.min(prev + 12, jobs.length))} className="px-6 py-2.5 bg-gray-100 text-gray-600 rounded-xl font-medium hover:bg-gray-200 transition text-sm">
+                        加载更多岗位（{jobs.length - displayCount} 个剩余）↓
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+
+            {/* ===== 简历岗位匹配区 ===== */}
+            <div ref={matchRef} className="bg-white rounded-3xl shadow-sm border border-gray-100 p-8 mb-8 animate-fadeIn">
+              <h3 className="text-xl font-bold text-gray-800 mb-6 flex items-center gap-2">
+                <span className="text-2xl">📊</span> 简历岗位匹配分析
+              </h3>
+
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
+                {/* 左侧：岗位选择 + 简历上传 */}
+                <div>
+                  <div className="mb-5">
+                    <label className="block text-sm font-semibold text-gray-700 mb-2">选择目标岗位</label>
+                    {selectedJob ? (
+                      <div className="p-4 bg-indigo-50 rounded-xl border border-indigo-100">
+                        <div className="flex items-center justify-between">
+                          <div>
+                            <p className="font-semibold text-gray-800">{selectedJob.title}</p>
+                            <p className="text-sm text-gray-500">{selectedJob.company} · {selectedJob.city}</p>
+                          </div>
+                          <button onClick={() => setSelectedJob(null)} className="text-sm text-red-400 hover:text-red-600">取消</button>
+                        </div>
+                      </div>
+                    ) : (
+                      <p className="text-sm text-gray-400 p-4 bg-gray-50 rounded-xl">请先在岗位推荐结果中点击「选择分析」</p>
+                    )}
+                  </div>
+
+                  <div className="mb-5">
+                    <label className="block text-sm font-semibold text-gray-700 mb-2">上传简历</label>
+                    <input type="file" ref={fileInputRef} onChange={handleFileUpload} accept=".txt,.pdf,.doc,.docx" />
+                    <button onClick={() => fileInputRef.current?.click()} disabled={resumeParsing} className="w-full py-10 border-2 border-dashed border-gray-300 rounded-2xl hover:border-indigo-400 hover:bg-indigo-50/30 transition text-center cursor-pointer disabled:opacity-50 disabled:cursor-wait">
+                      {resumeParsing ? (
+                        <div>
+                          <span className="text-4xl mb-2 block animate-pulse">⏳</span>
+                          <p className="text-sm font-semibold text-indigo-600">正在解析简历文件...</p>
+                          <p className="text-xs text-gray-400 mt-1">请稍候</p>
+                        </div>
+                      ) : resumeFileName ? (
+                        <div>
+                          <span className="text-4xl mb-2 block">📄</span>
+                          <p className="text-sm font-semibold text-gray-700">{resumeFileName}</p>
+                          <p className="text-xs text-gray-400 mt-1">解析成功，点击可重新上传</p>
+                        </div>
+                      ) : (
+                        <div>
+                          <span className="text-4xl mb-2 block">📤</span>
+                          <p className="text-sm font-semibold text-gray-600">点击上传简历文件</p>
+                          <p className="text-xs text-gray-400 mt-1">支持 PDF / DOCX / DOC / TXT 格式（真实解析）</p>
+                        </div>
+                      )}
+                    </button>
+
+                    {/* 解析错误提示 */}
+                    {resumeParseError && (
+                      <div className="mt-3 p-3 bg-red-50 border border-red-200 rounded-xl">
+                        <p className="text-sm text-red-700 flex items-start gap-2">
+                          <span className="text-red-400 mt-0.5">⚠️</span>
+                          <span>{resumeParseError}</span>
+                        </p>
+                      </div>
+                    )}
+
+                    {/* 手动编辑按钮 */}
+                    {!editingResume && resumeText && !resumeParsing && (
+                      <button onClick={() => setEditingResume(true)} className="mt-3 text-sm text-indigo-500 hover:text-indigo-700 flex items-center gap-1">
+                        ✏️ 手动编辑简历内容
+                      </button>
+                    )}
+                  </div>
+
+                  {/* 可编辑简历文本框 */}
+                  {editingResume && (
+                    <div className="mb-5">
+                      <div className="flex items-center justify-between mb-2">
+                        <label className="text-sm font-semibold text-gray-700">编辑简历内容</label>
+                        <button onClick={() => setEditingResume(false)} className="text-xs text-gray-400 hover:text-gray-600">完成编辑</button>
+                      </div>
+                      <textarea
+                        value={resumeText}
+                        onChange={e => setResumeText(e.target.value)}
+                        className="w-full h-64 p-4 border border-gray-200 rounded-xl text-sm text-gray-700 focus:outline-none focus:ring-2 focus:ring-indigo-400 focus:border-transparent resize-y font-mono"
+                        placeholder="在此粘贴或编辑你的简历内容..."
+                      />
+                    </div>
+                  )}
+
+                  {/* 手动粘贴入口（未上传文件时显示） */}
+                  {!resumeFileName && !resumeText && (
+                    <div className="mb-5">
+                      <button onClick={() => { setEditingResume(true); setResumeFileName('手动输入'); }} className="w-full py-3 border border-dashed border-gray-200 rounded-xl text-sm text-gray-500 hover:border-indigo-300 hover:text-indigo-500 transition flex items-center justify-center gap-2">
+                        ✍️ 或者直接粘贴简历内容
+                      </button>
+                    </div>
+                  )}
+
+                  {/* 简历内容预览 */}
+                  {resumeText && !editingResume && (
+                    <div className="mb-5">
+                      <label className="block text-sm font-semibold text-gray-700 mb-2">
+                        简历内容预览
+                        <span className="text-xs text-green-500 ml-2">✅ 已解析 {resumeText.length} 个字符</span>
+                      </label>
+                      <div className="max-h-48 overflow-y-auto bg-gray-50 rounded-xl p-4 text-sm text-gray-600 whitespace-pre-wrap border border-gray-100">
+                        {resumeText.slice(0, 500)}{resumeText.length > 500 ? '\n\n... (内容较长，已截断显示)' : ''}
+                      </div>
+                    </div>
+                  )}
+
+                  <button onClick={handleAnalyze} disabled={analyzing || !selectedJob || !resumeText.trim() || resumeParsing} className="w-full gradient-bg text-white py-3.5 rounded-xl font-semibold hover:opacity-90 transition disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2">
+                    {analyzing ? (
+                      <><span className="animate-spin">⏳</span> 正在分析匹配...</>
+                    ) : (
+                      <>🔬 开始匹配分析</>
+                    )}
+                  </button>
+                </div>
+
+                {/* 右侧：匹配结果展示 */}
+                <div>
+                  {analysisResult ? (
+                    <div className="animate-fadeIn">
+                      {/* 总分 */}
+                      <div className="text-center mb-6">
+                        <div className="inline-block relative">
+                          <svg className="w-28 h-28 transform -rotate-90">
+                            <circle cx="56" cy="56" r="48" fill="none" stroke="#e5e7eb" strokeWidth="8" />
+                            <circle cx="56" cy="56" r="48" fill="none" stroke="url(#grad)" strokeWidth="8" strokeLinecap="round"
+                              strokeDasharray={`${2 * Math.PI * 48}`}
+                              strokeDashoffset={`${2 * Math.PI * 48 * (1 - analysisResult.totalScore / 100)}`} />
+                            <defs>
+                              <linearGradient id="grad" x1="0%" y1="0%" x2="100%" y2="0%">
+                                <stop offset="0%" stopColor="#667eea" />
+                                <stop offset="100%" stopColor="#764ba2" />
+                              </linearGradient>
+                            </defs>
+                          </svg>
+                          <div className="absolute inset-0 flex flex-col items-center justify-center">
+                            <span className="text-3xl font-extrabold gradient-text">{analysisResult.totalScore}</span>
+                            <span className="text-xs text-gray-400">/100</span>
+                          </div>
+                        </div>
+                        <p className="text-sm text-gray-500 mt-2">总体匹配分数</p>
+                      </div>
+
+                      {/* 各维度 */}
+                      <div className="mb-5">
+                        <p className="text-sm font-semibold text-gray-700 mb-3">各维度匹配情况</p>
+                        <DimensionBar label="专业背景匹配度" score={analysisResult.dimensions.major} color="#667eea" />
+                        <DimensionBar label="技能匹配度" score={analysisResult.dimensions.skills} color="#06b6d4" />
+                        <DimensionBar label="项目经历匹配度" score={analysisResult.dimensions.project} color="#10b981" />
+                        <DimensionBar label="实习经历匹配度" score={analysisResult.dimensions.internship} color="#f59e0b" />
+                        <DimensionBar label="关键词匹配度" score={analysisResult.dimensions.keywords} color="#ef4444" />
+                        <DimensionBar label="职业兴趣匹配度" score={analysisResult.dimensions.interest} color="#8b5cf6" />
+                      </div>
+
+                      {/* 分析说明 */}
+                      <div className="p-4 bg-blue-50 rounded-xl mb-4">
+                        <p className="text-sm font-semibold text-blue-700 mb-1">📝 匹配分析</p>
+                        <p className="text-sm text-blue-800 leading-relaxed">{analysisResult.analysis}</p>
+                      </div>
+
+                      {/* ===== 简历五模块结构化识别结果 ===== */}
+                      {analysisResult.sections && (() => {
+                        const sec = analysisResult.sections;
+                        // 从 sections 中统计各模块内容行数（排除标题行）
+                        const countContent = (arr) => (arr || []).filter(l => l.trim().length > 2 && !/^【|^\[/.test(l)).length;
+                        const secEducation = analysisResult.educationList || [];
+                        const secInternship = analysisResult.internshipList || [];
+                        const secProjects = analysisResult.projectList || [];
+                        const secSkills = analysisResult.skillsList || [];
+                        const secCampus = analysisResult.campusList || [];
+
+                        // 模块归属信息
+                        const eduSource = sec.education?.length > 0 ? '原简历"教育背景"模块' :
+                          (secEducation.length > 0 ? '智能识别提取' : '');
+                        const internSource = sec.internship?.length > 0 ? '原简历"实习/工作经历"模块' :
+                          (secInternship.length > 0 ? '智能识别提取' : '');
+                        const projSource = sec.projects?.length > 0 ? '原简历"项目经历"模块' :
+                          (secProjects.length > 0 ? '智能识别提取' : '');
+                        const skillSource = sec.skills?.length > 0 ? '原简历"技能证书"模块' :
+                          (secSkills.length > 0 ? '智能识别提取' : '');
+
+                        return (
+                        <div className="p-4 bg-purple-50 rounded-xl mb-4 border border-purple-100">
+                          <div className="flex items-center justify-between mb-3">
+                            <p className="text-sm font-semibold text-purple-700">🔍 简历五模块识别结果</p>
+                            <span className="text-xs text-purple-400 bg-purple-100 px-2 py-0.5 rounded-full">
+                              共识别 {[secEducation.length > 0, secInternship.length > 0, secProjects.length > 0, secSkills.length > 0].filter(Boolean).length + 1}/5 个核心模块
+                            </span>
+                          </div>
+                          <div className="space-y-0">
+                            {/* 模块一：个人信息 */}
+                            <div className={`flex items-start gap-2 p-2 rounded-lg ${(analysisResult.personalInfo?.name || analysisResult.personalInfo?.phone) ? 'bg-white/60' : 'bg-red-50/60'}`}>
+                              <span className="text-base mt-0.5 shrink-0">👤</span>
+                              <div className="flex-1 min-w-0">
+                                <div className="flex items-center gap-2 mb-0.5">
+                                  <span className="text-xs font-bold text-purple-800">模块一 · 个人信息</span>
+                                  {(analysisResult.personalInfo?.name || analysisResult.personalInfo?.phone) ? (
+                                    <span className="text-xs text-green-600 bg-green-50 px-1.5 rounded font-medium">✅ 已识别</span>
+                                  ) : (
+                                    <span className="text-xs text-red-500 bg-red-50 px-1.5 rounded font-medium">⚠️ 未识别</span>
+                                  )}
+                                </div>
+                                <p className="text-xs text-purple-600 leading-relaxed">
+                                  {[
+                                    analysisResult.personalInfo?.name && `姓名: ${analysisResult.personalInfo.name}`,
+                                    analysisResult.personalInfo?.phone && `电话: ${analysisResult.personalInfo.phone}`,
+                                    analysisResult.personalInfo?.email && `邮箱: ${analysisResult.personalInfo.email}`,
+                                    analysisResult.personalInfo?.city && `城市: ${analysisResult.personalInfo.city}`,
+                                  ].filter(Boolean).join('  |  ') || '未检测到关键信息，请确保简历包含姓名和联系方式'}
+                                </p>
+                              </div>
+                            </div>
+
+                            {/* 模块二：教育背景 */}
+                            <div className={`flex items-start gap-2 p-2 rounded-lg ${secEducation.length > 0 ? 'bg-white/60' : 'bg-red-50/60'}`}>
+                              <span className="text-base mt-0.5 shrink-0">🎓</span>
+                              <div className="flex-1 min-w-0">
+                                <div className="flex items-center gap-2 mb-0.5">
+                                  <span className="text-xs font-bold text-purple-800">模块二 · 教育背景</span>
+                                  {secEducation.length > 0 ? (
+                                    <span className="text-xs text-green-600 bg-green-50 px-1.5 rounded font-medium">✅ 已识别 ({secEducation.length}段)</span>
+                                  ) : (
+                                    <span className="text-xs text-red-500 bg-red-50 px-1.5 rounded font-medium">⚠️ 未识别</span>
+                                  )}
+                                  {eduSource && <span className="text-xs text-gray-400">来源：{eduSource}</span>}
+                                </div>
+                                {secEducation.length > 0 ? (
+                                  <p className="text-xs text-purple-600 leading-relaxed">
+                                    {secEducation.map((e, i) =>
+                                      `「${i + 1}」${e.school || ''} ${e.degree || ''} ${e.major || ''} ${e.time || ''}`.trim()
+                                    ).join('  |  ')}
+                                  </p>
+                                ) : (
+                                  <p className="text-xs text-red-400">简历未包含教育背景信息，这是简历必备模块</p>
+                                )}
+                              </div>
+                            </div>
+
+                            {/* 模块三：实习经历 */}
+                            <div className={`flex items-start gap-2 p-2 rounded-lg ${secInternship.length > 0 ? 'bg-white/60' : 'bg-amber-50/60'}`}>
+                              <span className="text-base mt-0.5 shrink-0">💼</span>
+                              <div className="flex-1 min-w-0">
+                                <div className="flex items-center gap-2 mb-0.5">
+                                  <span className="text-xs font-bold text-purple-800">模块三 · 实习经历</span>
+                                  {secInternship.length > 0 ? (
+                                    <span className="text-xs text-green-600 bg-green-50 px-1.5 rounded font-medium">✅ 已识别 ({secInternship.length}段)</span>
+                                  ) : (
+                                    <span className="text-xs text-amber-600 bg-amber-50 px-1.5 rounded font-medium">⚠️ 未识别（应届生可放项目经历替代）</span>
+                                  )}
+                                  {internSource && <span className="text-xs text-gray-400">来源：{internSource}</span>}
+                                </div>
+                                {secInternship.length > 0 ? (
+                                  <p className="text-xs text-purple-600 leading-relaxed">
+                                    {secInternship.map((e, i) =>
+                                      `「${i + 1}」${e.company || ''} ${e.position ? '· ' + e.position : ''} ${e.time ? '| ' + e.time : ''}`.trim()
+                                    ).join('  |  ')}
+                                  </p>
+                                ) : (
+                                  <p className="text-xs text-amber-500">未检测到实习经历，如无可将项目经历作为重点展示</p>
+                                )}
+                              </div>
+                            </div>
+
+                            {/* 模块四：项目经历 */}
+                            <div className={`flex items-start gap-2 p-2 rounded-lg ${secProjects.length > 0 ? 'bg-white/60' : 'bg-amber-50/60'}`}>
+                              <span className="text-base mt-0.5 shrink-0">📋</span>
+                              <div className="flex-1 min-w-0">
+                                <div className="flex items-center gap-2 mb-0.5">
+                                  <span className="text-xs font-bold text-purple-800">模块四 · 项目经历</span>
+                                  {secProjects.length > 0 ? (
+                                    <span className="text-xs text-green-600 bg-green-50 px-1.5 rounded font-medium">✅ 已识别 ({secProjects.length}个)</span>
+                                  ) : (
+                                    <span className="text-xs text-amber-600 bg-amber-50 px-1.5 rounded font-medium">⚠️ 未识别（建议补充课程/竞赛项目）</span>
+                                  )}
+                                  {projSource && <span className="text-xs text-gray-400">来源：{projSource}</span>}
+                                </div>
+                                {secProjects.length > 0 ? (
+                                  <p className="text-xs text-purple-600 leading-relaxed">
+                                    {secProjects.map((p, i) =>
+                                      `「${i + 1}」${p.name || '未命名'} ${p.time || ''} ${p.role ? '· 角色：' + p.role : ''}`.trim()
+                                    ).join('  |  ')}
+                                  </p>
+                                ) : (
+                                  <p className="text-xs text-amber-500">未检测到项目经历，该模块是面试官重点关注内容</p>
+                                )}
+                              </div>
+                            </div>
+
+                            {/* 模块五：技能特长 */}
+                            <div className={`flex items-start gap-2 p-2 rounded-lg ${secSkills.length > 0 ? 'bg-white/60' : 'bg-red-50/60'}`}>
+                              <span className="text-base mt-0.5 shrink-0">🛠</span>
+                              <div className="flex-1 min-w-0">
+                                <div className="flex items-center gap-2 mb-0.5">
+                                  <span className="text-xs font-bold text-purple-800">模块五 · 技能特长</span>
+                                  {secSkills.length > 0 ? (
+                                    <span className="text-xs text-green-600 bg-green-50 px-1.5 rounded font-medium">✅ 已识别 ({secSkills.length}项)</span>
+                                  ) : (
+                                    <span className="text-xs text-red-500 bg-red-50 px-1.5 rounded font-medium">⚠️ 未识别</span>
+                                  )}
+                                  {skillSource && <span className="text-xs text-gray-400">来源：{skillSource}</span>}
+                                </div>
+                                {secSkills.length > 0 ? (
+                                  <p className="text-xs text-purple-600 leading-relaxed">
+                                    {secSkills.slice(0, 10).join('、')}
+                                    {secSkills.length > 10 ? ` 等共${secSkills.length}项` : ''}
+                                  </p>
+                                ) : (
+                                  <p className="text-xs text-red-400">简历未包含技能特长信息，这是 ATS 筛选的关键模块</p>
+                                )}
+                              </div>
+                            </div>
+
+                            {/* 补充：校园经历和奖项（非核心五模块，但作为辅助信息） */}
+                            {(secCampus.length > 0 || (sec.awards || []).filter(l => l.trim().length > 3).length > 0) && (
+                              <div className="flex items-start gap-2 p-2 rounded-lg bg-white/40 mt-1">
+                                <span className="text-base mt-0.5 shrink-0">📎</span>
+                                <div className="flex-1 min-w-0">
+                                  <span className="text-xs font-bold text-gray-500">辅助信息（将在技能特长模块中展示）</span>
+                                  <p className="text-xs text-gray-500 mt-0.5">
+                                    {secCampus.length > 0 && `校园实践 ${secCampus.length} 项`}
+                                    {secCampus.length > 0 && (sec.awards || []).filter(l => l.trim().length > 3).length > 0 && ' · '}
+                                    {(sec.awards || []).filter(l => l.trim().length > 3).length > 0 && `荣誉奖项 ${(sec.awards || []).filter(l => l.trim().length > 3).length} 项`}
+                                  </p>
+                                </div>
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                        );
+                      })()}
+
+                      {/* ===== 简历优化建议（优势 + 缺陷 + 优化方法 + 小红书高赞技巧） ===== */}
+                      {(() => {
+                        const sug = analysisResult.suggestions;
+                        return (
+                          <div className="space-y-4">
+                            {/* 一、简历优势 */}
+                            <div className="p-4 bg-green-50 rounded-xl border border-green-100">
+                              <p className="text-sm font-semibold text-green-700 mb-2 flex items-center gap-1.5">
+                                <span>✅</span> 简历优势
+                              </p>
+                              <ul className="space-y-1.5">
+                                {sug.advantages.map((s, i) => (
+                                  <li key={i} className="text-sm text-green-800 flex items-start gap-2">
+                                    <span className="text-green-400 mt-1 shrink-0">▸</span>
+                                    <span>{s}</span>
+                                  </li>
+                                ))}
+                              </ul>
+                            </div>
+
+                            {/* 二、简历缺陷 */}
+                            <div className="p-4 bg-red-50 rounded-xl border border-red-100">
+                              <p className="text-sm font-semibold text-red-600 mb-2 flex items-center gap-1.5">
+                                <span>⚠️</span> 待改进之处
+                              </p>
+                              <ul className="space-y-1.5">
+                                {sug.defects.map((s, i) => (
+                                  <li key={i} className="text-sm text-red-700 flex items-start gap-2">
+                                    <span className="text-red-400 mt-1 shrink-0">▸</span>
+                                    <span>{s}</span>
+                                  </li>
+                                ))}
+                              </ul>
+                            </div>
+
+                            {/* 三、具体优化建议 */}
+                            <div className="p-4 bg-amber-50 rounded-xl border border-amber-100">
+                              <p className="text-sm font-semibold text-amber-700 mb-2 flex items-center gap-1.5">
+                                <span>💡</span> 具体优化建议
+                              </p>
+                              <ul className="space-y-1.5">
+                                {sug.suggestions.map((s, i) => (
+                                  <li key={i} className="text-sm text-amber-800 flex items-start gap-2">
+                                    <span className="text-amber-400 mt-1 shrink-0">▸</span>
+                                    <span>{s}</span>
+                                  </li>
+                                ))}
+                              </ul>
+                            </div>
+
+                            {/* 四、小红书高赞优化方法论 */}
+                            <div className="p-4 bg-pink-50 rounded-xl border border-pink-100">
+                              <p className="text-sm font-semibold text-pink-600 mb-3 flex items-center gap-1.5">
+                                <span>📕</span> 小红书高赞简历优化法则
+                                <span className="text-xs font-normal text-pink-400 ml-1">（参考小红书 10w+ 收藏笔记）</span>
+                              </p>
+                              <div className="space-y-3">
+                                {sug.xhsTips.map((tip, i) => (
+                                  <div key={i} className="bg-white/70 rounded-lg p-3">
+                                    <p className="text-sm font-semibold text-gray-700 mb-1 flex items-center gap-1.5">
+                                      <span>{tip.icon}</span> {tip.title}
+                                    </p>
+                                    <p className="text-xs text-gray-600 leading-relaxed mb-1">{tip.content}</p>
+                                    <p className="text-xs text-pink-400">{tip.source}</p>
+                                  </div>
+                                ))}
+                              </div>
+                            </div>
+                          </div>
+                        );
+                      })()}
+                    </div>
+                  ) : (
+                    <div className="flex flex-col items-center justify-center h-full text-center text-gray-400 py-16">
+                      <span className="text-6xl mb-4">📊</span>
+                      <p className="text-lg font-semibold mb-1">等待匹配分析</p>
+                      <p className="text-sm">上传简历并选择岗位后，点击「开始匹配分析」</p>
+                    </div>
+                  )}
+                </div>
+              </div>
+            </div>
+          </main>
+
+          {/* ===== 页脚 ===== */}
+          <footer className="border-t border-gray-100 bg-white/50 py-6 text-center text-sm text-gray-400">
+            <p>AI 求职智能匹配助手 · 帮助每一位求职者找到理想工作</p>
+            <p className="mt-1 text-xs">数据来源为模拟数据，仅供演示参考</p>
+          </footer>
+        </div>
+      );
+    }
+
+    ReactDOM.createRoot(document.getElementById('root')).render(<App />);
+  </script>
+</body>
+</html>
